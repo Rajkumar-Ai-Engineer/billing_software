@@ -145,12 +145,14 @@ function setProductFilter(tab) {
     renderCatalogTable();
 }
 
+let searchDebounceTimer = null;
 function onSearchInput(val) {
     const clearBtn = document.getElementById("search-clear");
     if (clearBtn) {
         clearBtn.style.display = val.trim().length > 0 ? "block" : "none";
     }
-    renderCatalogTable();
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = setTimeout(() => renderCatalogTable(), 80);
 }
 
 function clearCatalogSearch() {
@@ -185,16 +187,18 @@ function renderCatalogTable() {
         badgeTextElem.textContent = `${cartItems.length} items ticked`;
     }
 
+    // Build O(1) lookup map of cart items
+    const cartMap = new Map(cartItems.map(item => [item.part_no, item]));
+
     // Filter products
     const filtered = availableProducts.filter(p => {
-        const isTicked = cartItems.some(item => item.part_no === p.part_no);
-        if (activeFilterTab === "ticked" && !isTicked) {
+        if (activeFilterTab === "ticked" && !cartMap.has(p.part_no)) {
             return false;
         }
 
         // Category filter
-        if (activeBillingCategory !== "All") {
-            if (p.category !== activeBillingCategory) return false;
+        if (activeBillingCategory !== "All" && p.category !== activeBillingCategory) {
+            return false;
         }
 
         if (searchTerm) {
@@ -212,17 +216,20 @@ function renderCatalogTable() {
     if (filtered.length === 0) {
         const msg = activeFilterTab === "ticked"
             ? "No items ticked in bill yet. Switch to 'All' and tick items to add."
-            : (searchTerm ? `No matches found for "${searchTerm}".` : "No products available in this category.");
+            : (searchTerm ? `No matches found for "${escapeHtml(searchTerm)}".` : "No products available in this category.");
         tbody.innerHTML = `<tr><td colspan="${isVeh ? 6 : 7}" class="text-center text-muted" style="padding: 24px;">${msg}</td></tr>`;
         return;
     }
 
-    tbody.innerHTML = "";
+    const fragment = document.createDocumentFragment();
     filtered.forEach(p => {
-        const isTicked = cartItems.some(i => i.part_no === p.part_no);
-        const cartItem = cartItems.find(i => i.part_no === p.part_no);
+        const cartItem = cartMap.get(p.part_no);
+        const isTicked = Boolean(cartItem);
         const currentQty = isTicked ? cartItem.qty : 1;
         const isOutOfStock = p.stock_qty <= 0;
+        const safePartNo = escapeHtml(p.part_no);
+        const safeName = escapeHtml(p.name);
+        const safeHsn = escapeHtml(p.hsn);
 
         let stockBadgeHtml = "";
         if (isOutOfStock) {
@@ -241,65 +248,51 @@ function renderCatalogTable() {
 
         tr.onclick = (e) => onRowClicked(p.part_no, e);
 
+        const tickCell = `
+            <td class="tick-box-cell" onclick="event.stopPropagation()">
+                <input type="checkbox" class="tick-case" id="tick-${safePartNo}" 
+                    ${isTicked ? "checked" : ""} 
+                    ${isOutOfStock ? "disabled" : ""} 
+                    onchange="onToggleTick('${safePartNo}', this.checked)"
+                    title="${isOutOfStock ? 'Out of stock' : 'Tick to add to bill'}">
+            </td>`;
+        const qtyAndTotalCells = `
+            <td class="text-center">${stockBadgeHtml}</td>
+            <td class="text-right">${formatINR(p.selling_price)}</td>
+            <td class="text-center" onclick="event.stopPropagation()">
+                <div class="qty-stepper ${!isTicked ? 'disabled' : ''}">
+                    <button type="button" class="btn-qty" onclick="stepQty('${safePartNo}', -1)" ${!isTicked || currentQty <= 1 ? "disabled" : ""}>-</button>
+                    <input type="number" class="input-qty" id="qty-input-${safePartNo}" value="${currentQty}" min="1" max="${p.stock_qty}" ${!isTicked ? "disabled" : ""} onchange="onQtyInputChange('${safePartNo}', this.value)">
+                    <button type="button" class="btn-qty" onclick="stepQty('${safePartNo}', 1)" ${!isTicked || currentQty >= p.stock_qty ? "disabled" : ""}>+</button>
+                </div>
+            </td>
+            <td class="text-right" style="font-weight: 700; color: ${isTicked ? 'var(--brand-green)' : 'inherit'};">${lineTotalText}</td>`;
+
         if (isVeh) {
-            tr.innerHTML = `
-                <td class="tick-box-cell" onclick="event.stopPropagation()">
-                    <input type="checkbox" class="tick-case" id="tick-${p.part_no}" 
-                        ${isTicked ? "checked" : ""} 
-                        ${isOutOfStock ? "disabled" : ""} 
-                        onchange="onToggleTick('${p.part_no}', this.checked)"
-                        title="${isOutOfStock ? 'Out of stock' : 'Tick to add to bill'}">
-                </td>
+            tr.innerHTML = tickCell + `
                 <td>
                     <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                        <strong style="font-size: 1.05rem;">${p.name}</strong>
+                        <strong style="font-size: 1.05rem;">${safeName}</strong>
                         ${getCategoryBadgeHtml(p.category)}
                     </div>
-                    ${p.part_no && p.part_no !== p.name ? `<div style="font-size: 11px; color: #64748b; margin-top: 2px;">${p.part_no} | GST: ${p.gst_percent}%</div>` : ""}
-                </td>
-                <td class="text-center">${stockBadgeHtml}</td>
-                <td class="text-right">${formatINR(p.selling_price)}</td>
-                <td class="text-center" onclick="event.stopPropagation()">
-                    <div class="qty-stepper ${!isTicked ? 'disabled' : ''}">
-                        <button type="button" class="btn-qty" onclick="stepQty('${p.part_no}', -1)" ${!isTicked || currentQty <= 1 ? "disabled" : ""}>-</button>
-                        <input type="number" class="input-qty" id="qty-input-${p.part_no}" value="${currentQty}" min="1" max="${p.stock_qty}" ${!isTicked ? "disabled" : ""} onchange="onQtyInputChange('${p.part_no}', this.value)">
-                        <button type="button" class="btn-qty" onclick="stepQty('${p.part_no}', 1)" ${!isTicked || currentQty >= p.stock_qty ? "disabled" : ""}>+</button>
-                    </div>
-                </td>
-                <td class="text-right" style="font-weight: 700; color: ${isTicked ? 'var(--brand-green)' : 'inherit'};">${lineTotalText}</td>
-            `;
+                    ${p.part_no && p.part_no !== p.name ? `<div style="font-size: 11px; color: #64748b; margin-top: 2px;">${safePartNo} | GST: ${p.gst_percent}%</div>` : ""}
+                </td>` + qtyAndTotalCells;
         } else {
-            tr.innerHTML = `
-                <td class="tick-box-cell" onclick="event.stopPropagation()">
-                    <input type="checkbox" class="tick-case" id="tick-${p.part_no}" 
-                        ${isTicked ? "checked" : ""} 
-                        ${isOutOfStock ? "disabled" : ""} 
-                        onchange="onToggleTick('${p.part_no}', this.checked)"
-                        title="${isOutOfStock ? 'Out of stock' : 'Tick to add to bill'}">
-                </td>
-                <td><strong style="color: #1e293b;">${p.part_no}</strong></td>
+            tr.innerHTML = tickCell + `
+                <td><strong style="color: #1e293b;">${safePartNo}</strong></td>
                 <td>
                     <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                        <strong>${p.name}</strong>
+                        <strong>${safeName}</strong>
                         ${getCategoryBadgeHtml(p.category)}
                     </div>
-                    ${p.hsn ? `<div style="font-size: 11px; color: #64748b; margin-top: 2px;">HSN: ${p.hsn} | GST: ${p.gst_percent}%</div>` : `<div style="font-size: 11px; color: #64748b; margin-top: 2px;">GST: ${p.gst_percent}%</div>`}
-                </td>
-                <td class="text-center">${stockBadgeHtml}</td>
-                <td class="text-right">${formatINR(p.selling_price)}</td>
-                <td class="text-center" onclick="event.stopPropagation()">
-                    <div class="qty-stepper ${!isTicked ? 'disabled' : ''}">
-                        <button type="button" class="btn-qty" onclick="stepQty('${p.part_no}', -1)" ${!isTicked || currentQty <= 1 ? "disabled" : ""}>-</button>
-                        <input type="number" class="input-qty" id="qty-input-${p.part_no}" value="${currentQty}" min="1" max="${p.stock_qty}" ${!isTicked ? "disabled" : ""} onchange="onQtyInputChange('${p.part_no}', this.value)">
-                        <button type="button" class="btn-qty" onclick="stepQty('${p.part_no}', 1)" ${!isTicked || currentQty >= p.stock_qty ? "disabled" : ""}>+</button>
-                    </div>
-                </td>
-                <td class="text-right" style="font-weight: 700; color: ${isTicked ? 'var(--brand-green)' : 'inherit'};">${lineTotalText}</td>
-            `;
+                    ${p.hsn ? `<div style="font-size: 11px; color: #64748b; margin-top: 2px;">HSN: ${safeHsn} | GST: ${p.gst_percent}%</div>` : `<div style="font-size: 11px; color: #64748b; margin-top: 2px;">GST: ${p.gst_percent}%</div>`}
+                </td>` + qtyAndTotalCells;
         }
 
-        tbody.appendChild(tr);
+        fragment.appendChild(tr);
     });
+    tbody.innerHTML = "";
+    tbody.appendChild(fragment);
 }
 
 function onRowClicked(partNo, evt) {
@@ -464,6 +457,8 @@ function clearCart() {
     recalculateCart();
 }
 
+let pendingCalcPromise = null;
+
 async function recalculateCart() {
     const tbody = document.getElementById("cart-tbody");
     const countBadge = document.getElementById("cart-item-count");
@@ -474,6 +469,8 @@ async function recalculateCart() {
         document.getElementById("tot-subtotal").textContent = "₹ 0.00";
         document.getElementById("tot-gst").textContent = "₹ 0.00";
         document.getElementById("tot-grand").textContent = "₹ 0.00";
+        window.currentCartCalculated = null;
+        pendingCalcPromise = null;
         return;
     }
 
@@ -482,84 +479,72 @@ async function recalculateCart() {
     const buyerType = getSelectedBuyerType();
     const marginPercent = getVehicleMarginPercent();
 
-    try {
-        const payload = {
-            items: cartItems,
-            buyer_type: buyerType,
-            gst_mode: gstMode
-        };
-        if (marginPercent !== null) {
-            payload.margin_percent = marginPercent;
-        }
-
-        const res = await fetch("/api/billing/calculate", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
-        });
-
-        const data = await res.json();
-        renderCartRows(data.items);
-
-        // Update totals
-        document.getElementById("tot-subtotal").textContent = formatINR(data.totals.base_total);
-        document.getElementById("tot-gst").textContent = formatINR(data.totals.gst_amount);
-        document.getElementById("tot-grand").textContent = formatINR(data.totals.grand_total);
-
-        // Cache calculated data on window
-        window.currentCartCalculated = data;
-    } catch (e) {
-        showToast("Error calculating cart totals: " + e.message, "error");
+    const payload = {
+        items: cartItems,
+        buyer_type: buyerType,
+        gst_mode: gstMode
+    };
+    if (marginPercent !== null) {
+        payload.margin_percent = marginPercent;
     }
+
+    const runCalc = async () => {
+        try {
+            const res = await fetch("/api/billing/calculate", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+
+            const data = await res.json();
+            renderCartRows(data.items);
+
+            document.getElementById("tot-subtotal").textContent = formatINR(data.totals.base_total);
+            document.getElementById("tot-gst").textContent = formatINR(data.totals.gst_amount);
+            document.getElementById("tot-grand").textContent = formatINR(data.totals.grand_total);
+
+            window.currentCartCalculated = data;
+        } catch (e) {
+            showToast("Error calculating cart totals: " + e.message, "error");
+        }
+    };
+
+    pendingCalcPromise = runCalc();
+    await pendingCalcPromise;
 }
 
 function renderCartRows(items) {
     const tbody = document.getElementById("cart-tbody");
-    tbody.innerHTML = "";
-
     const isVeh = window.IS_VEHICLE_PAGE;
+    const fragment = document.createDocumentFragment();
 
     items.forEach((item, idx) => {
         const tr = document.createElement("tr");
+        const safeName = escapeHtml(item.product_name);
+        const safePart = escapeHtml(item.part_no);
 
-        if (isVeh) {
-            tr.innerHTML = `
-                <td class="text-center"><strong>${idx + 1}</strong></td>
-                <td>
-                    <strong>${item.product_name}</strong>
-                    ${getCategoryBadgeHtml(item.category)}
-                </td>
-                <td class="text-right">${formatINR(item.unit_price)}</td>
-                <td class="text-center"><strong>${item.qty}</strong></td>
-                <td class="text-right">${formatINR(item.subtotal)}</td>
-                <td class="text-center">${item.gst_percent}%</td>
-                <td class="text-right">${formatINR(item.gst_amount)}</td>
-                <td class="text-right"><strong>${formatINR(item.total)}</strong></td>
-                <td class="text-center">
-                    <button type="button" class="btn btn-xs btn-outline-danger" onclick="removeCartItem(${idx})">🗑️</button>
-                </td>
-            `;
-        } else {
-            tr.innerHTML = `
-                <td class="text-center"><strong>${idx + 1}</strong></td>
-                <td><strong>${item.part_no}</strong></td>
-                <td>
-                    ${item.product_name}
-                    ${getCategoryBadgeHtml(item.category)}
-                </td>
-                <td class="text-right">${formatINR(item.unit_price)}</td>
-                <td class="text-center"><strong>${item.qty}</strong></td>
-                <td class="text-right">${formatINR(item.subtotal)}</td>
-                <td class="text-center">${item.gst_percent}%</td>
-                <td class="text-right">${formatINR(item.gst_amount)}</td>
-                <td class="text-right"><strong>${formatINR(item.total)}</strong></td>
-                <td class="text-center">
-                    <button type="button" class="btn btn-xs btn-outline-danger" onclick="removeCartItem(${idx})">🗑️</button>
-                </td>
-            `;
-        }
-        tbody.appendChild(tr);
+        tr.innerHTML = `
+            <td class="text-center"><strong>${idx + 1}</strong></td>
+            ${isVeh ? "" : `<td><strong>${safePart}</strong></td>`}
+            <td>
+                ${isVeh ? `<strong>${safeName}</strong>` : safeName}
+                ${getCategoryBadgeHtml(item.category)}
+            </td>
+            <td class="text-right">${formatINR(item.unit_price)}</td>
+            <td class="text-center"><strong>${item.qty}</strong></td>
+            <td class="text-right">${formatINR(item.subtotal)}</td>
+            <td class="text-center">${item.gst_percent}%</td>
+            <td class="text-right">${formatINR(item.gst_amount)}</td>
+            <td class="text-right"><strong>${formatINR(item.total)}</strong></td>
+            <td class="text-center">
+                <button type="button" class="btn btn-xs btn-outline-danger" onclick="removeCartItem(${idx})">🗑️</button>
+            </td>
+        `;
+        fragment.appendChild(tr);
     });
+
+    tbody.innerHTML = "";
+    tbody.appendChild(fragment);
 }
 
 function validateCustomerInputs() {
@@ -628,9 +613,20 @@ function validateCustomerInputs() {
     };
 }
 
-async function saveAndPrint() {
+async function submitBillingInvoice(mode) {
     const cust = validateCustomerInputs();
     if (!cust) return;
+
+    if (pendingCalcPromise) {
+        await pendingCalcPromise;
+    }
+    if (!window.currentCartCalculated || !window.currentCartCalculated.items) {
+        await recalculateCart();
+    }
+    if (!window.currentCartCalculated || !window.currentCartCalculated.items) {
+        showToast("Unable to calculate cart items. Please try again.", "error");
+        return;
+    }
 
     const gstModeElem = document.getElementById("gst-mode");
     const gstMode = gstModeElem ? gstModeElem.value : "With GST (Tax Invoice)";
@@ -657,7 +653,10 @@ async function saveAndPrint() {
         }))
     };
 
-    showToast("Saving invoice and updating inventory...", "info");
+    showToast(
+        mode === "whatsapp" ? "Saving invoice for WhatsApp..." : "Saving invoice and updating inventory...",
+        "info"
+    );
 
     try {
         const res = await fetch("/api/billing/save", {
@@ -668,8 +667,15 @@ async function saveAndPrint() {
 
         const data = await res.json();
         if (res.ok && data.success) {
-            showToast(`Invoice ${data.invoice_no} saved! Opening print dialog...`, "success");
-            printUrlSilently(`/invoice/${encodeURIComponent(data.invoice_no)}/print`);
+            if (mode === "whatsapp") {
+                showToast("Bill saved! Opening WhatsApp...", "success");
+                const msg = `Hello ${data.customer_name},\nThank you for shopping at Sri Dhanam Motors!\nInvoice No: ${data.invoice_no}\nGrand Total: ₹ ${data.grand_total.toFixed(2)}\nVisit us again!`;
+                const waUrl = `https://wa.me/91${data.mobile}?text=${encodeURIComponent(msg)}`;
+                window.open(waUrl, "_blank");
+            } else {
+                showToast(`Invoice ${data.invoice_no} saved! Opening print dialog...`, "success");
+                printUrlSilently(`/invoice/${encodeURIComponent(data.invoice_no)}/print`);
+            }
             resetForm();
             refreshNextInvoiceNo();
             loadProducts();
@@ -688,74 +694,25 @@ async function saveAndPrint() {
     }
 }
 
-async function saveAndShareWhatsApp() {
-    const cust = validateCustomerInputs();
-    if (!cust) return;
+function saveAndPrint() {
+    return submitBillingInvoice("print");
+}
 
-    const gstModeElem = document.getElementById("gst-mode");
-    const gstMode = gstModeElem ? gstModeElem.value : "With GST (Tax Invoice)";
-    const marginPercent = getVehicleMarginPercent();
-
-    const payload = {
-        category: window.BILL_CATEGORY || "Spare Parts",
-        buyer_type: getSelectedBuyerType(),
-        gst_mode: gstMode,
-        margin_percent: marginPercent,
-        customer_name: cust.customer_name,
-        mobile: cust.mobile,
-        address: cust.address,
-        gstin: cust.gstin,
-        items: window.currentCartCalculated.items.map(i => ({
-            part_no: i.part_no,
-            product_name: i.product_name,
-            price: i.unit_price,
-            qty: i.qty,
-            subtotal: i.subtotal,
-            gst_percent: i.gst_percent,
-            gst_amount: i.gst_amount,
-            total: i.total
-        }))
-    };
-
-    showToast("Saving invoice for WhatsApp...", "info");
-
-    try {
-        const res = await fetch("/api/billing/save", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
-        });
-
-        const data = await res.json();
-        if (res.ok && data.success) {
-            showToast("Bill saved! Opening WhatsApp...", "success");
-
-            const msg = `Hello ${data.customer_name},\nThank you for shopping at Sri Dhanam Motors!\nInvoice No: ${data.invoice_no}\nGrand Total: ₹ ${data.grand_total.toFixed(2)}\nVisit us again!`;
-            const waUrl = `https://wa.me/91${data.mobile}?text=${encodeURIComponent(msg)}`;
-
-            window.open(waUrl, "_blank");
-            resetForm();
-            refreshNextInvoiceNo();
-            loadProducts();
-        } else {
-            let errText = "Error saving invoice";
-            if (typeof data.detail === "string") {
-                errText = data.detail;
-            } else if (Array.isArray(data.detail)) {
-                errText = data.detail.map(e => e.msg).join(", ");
-            }
-            showToast("Save error: " + errText, "error");
-            loadProducts();
-        }
-    } catch (e) {
-        showToast("WhatsApp save error: " + e.message, "error");
-    }
+function saveAndShareWhatsApp() {
+    return submitBillingInvoice("whatsapp");
 }
 
 async function printEstimate() {
     if (cartItems.length === 0) {
         showToast("Cart is empty. Add items to print estimate.", "warning");
         return;
+    }
+
+    if (pendingCalcPromise) {
+        await pendingCalcPromise;
+    }
+    if (!window.currentCartCalculated || !window.currentCartCalculated.items) {
+        await recalculateCart();
     }
 
     const name = document.getElementById("cust-name").value.trim() || "Customer";

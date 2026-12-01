@@ -180,3 +180,32 @@ def test_logout_clears_session_and_redirects(authed_client):
     r = authed_client.post("/api/auth/logout")
     assert r.status_code == 200
     assert r.json()["success"] is True
+
+
+def test_public_config_does_not_leak_default_password(unauthed_client):
+    unauthed_client.cookies.clear()
+    r = unauthed_client.get("/api/auth/config")
+    assert r.status_code == 200
+    cfg = r.json()
+    assert "default_password" not in cfg
+
+    r_login = unauthed_client.get("/login")
+    assert r_login.status_code == 200
+    assert "dhanam@#123" not in r_login.text
+
+
+def test_login_open_redirect_prevented(authed_client):
+    r = authed_client.get("/login?next=https://evil.example.com", follow_redirects=False)
+    assert r.status_code == 302
+    assert r.headers["location"] == "/"
+
+    r2 = authed_client.get("/login?next=//evil.example.com", follow_redirects=False)
+    assert r2.status_code == 302
+    assert r2.headers["location"] == "/"
+
+
+def test_local_dev_token_rejected_in_prod_mode(monkeypatch):
+    import supabase_client
+    monkeypatch.setenv("TESTING", "0")
+    monkeypatch.setattr(supabase_client, "is_supabase_configured", lambda: True)
+    assert supabase_client.verify_supabase_token("local-dev-session-token-admin") is None

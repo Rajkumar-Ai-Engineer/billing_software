@@ -10,7 +10,7 @@ from sqlalchemy import func
 from database import get_db
 from models import Battery, Product
 from schemas import BatteryCreate
-from services.qr import generate_qr_base64, generate_barcode_base64
+from services.qr import generate_barcode_base64
 from services.excel_sync import sync_products_to_excel_files
 import config
 
@@ -26,7 +26,7 @@ def get_next_battery_serial(db: Session) -> str:
     max_num = 0
 
     # Check batteries
-    batts = db.query(Battery.serial).all()
+    batts = db.query(Battery.serial).filter(Battery.serial.ilike("SDM%")).all()
     for (s,) in batts:
         m = re.match(r"^SDM(\d+)$", s, re.IGNORECASE)
         if m:

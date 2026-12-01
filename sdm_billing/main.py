@@ -37,9 +37,7 @@ from supabase_client import (
     get_public_config,
     check_google_provider_status,
     is_supabase_configured,
-    is_email_authorized,
     AUTHORIZED_EMAILS,
-    DEFAULT_PASSWORD
 )
 
 from routers.dashboard import router as dashboard_router
@@ -121,18 +119,7 @@ class CustomStaticFiles(StaticFiles):
         return resp
 
 
-# Locate static folder across possible runtime locations
 static_dir = config.STATIC_DIR
-for candidate in [
-    config.STATIC_DIR,
-    ROOT_DIR / "public" / "static",
-    ROOT_DIR / "static",
-    ROOT_DIR / "public"
-]:
-    if candidate.exists() and (candidate / "css" / "style.css").exists():
-        static_dir = candidate
-        break
-
 try:
     static_dir.mkdir(parents=True, exist_ok=True)
 except Exception:
@@ -140,11 +127,12 @@ except Exception:
 
 app.mount("/static", CustomStaticFiles(directory=str(static_dir)), name="static")
 
-# Also mount /public if accessed directly
-if (ROOT_DIR / "public").exists():
-    app.mount("/public", CustomStaticFiles(directory=str(ROOT_DIR / "public")), name="public")
-
 templates = Jinja2Templates(directory=str(config.TEMPLATES_DIR))
+
+_ASSET_HEADERS = {
+    "Access-Control-Allow-Origin": "*",
+    "Cache-Control": "public, max-age=3600",
+}
 
 
 # Explicit direct static routes to guarantee CSS and JS are served with 100% correct MIME types
@@ -153,47 +141,72 @@ templates = Jinja2Templates(directory=str(config.TEMPLATES_DIR))
 @app.get("/style.css")
 def get_main_style_css():
     """Direct fallback route ensuring style.css is always served with text/css."""
-    candidates = [
-        config.STATIC_DIR / "css" / "style.css",
-        ROOT_DIR / "public" / "static" / "css" / "style.css",
-        ROOT_DIR / "static" / "css" / "style.css",
-        ROOT_DIR / "public" / "css" / "style.css",
-    ]
-    for c in candidates:
-        if c.exists():
-            return FileResponse(
-                str(c),
-                media_type="text/css",
-                headers={
-                    "Content-Type": "text/css; charset=utf-8",
-                    "Access-Control-Allow-Origin": "*",
-                    "Cache-Control": "public, max-age=3600"
-                }
-            )
+    css_file = config.STATIC_DIR / "css" / "style.css"
+    if css_file.exists():
+        return FileResponse(
+            str(css_file),
+            media_type="text/css",
+            headers={**_ASSET_HEADERS, "Content-Type": "text/css; charset=utf-8"},
+        )
     return Response(content="/* style.css not found */", media_type="text/css", status_code=404)
 
 
 @app.get("/static/js/{script_name:path}")
 def get_main_js_script(script_name: str):
     """Direct route ensuring JS files are always served with application/javascript."""
-    candidates = [
-        config.STATIC_DIR / "js" / script_name,
-        ROOT_DIR / "public" / "static" / "js" / script_name,
-        ROOT_DIR / "static" / "js" / script_name,
-        ROOT_DIR / "public" / "js" / script_name,
-    ]
-    for c in candidates:
-        if c.exists():
-            return FileResponse(
-                str(c),
-                media_type="application/javascript",
-                headers={
-                    "Content-Type": "application/javascript; charset=utf-8",
-                    "Access-Control-Allow-Origin": "*",
-                    "Cache-Control": "public, max-age=3600"
-                }
-            )
+    js_root = (config.STATIC_DIR / "js").resolve()
+    target = (js_root / script_name).resolve()
+    if target.is_relative_to(js_root) and target.is_file():
+        return FileResponse(
+            str(target),
+            media_type="application/javascript",
+            headers={**_ASSET_HEADERS, "Content-Type": "application/javascript; charset=utf-8"},
+        )
     return Response(content="// not found", media_type="application/javascript", status_code=404)
+
+
+def _safe_redirect_url(next_url: Optional[str]) -> str:
+    """Prevents open redirects by allowing only local relative paths."""
+    if not next_url:
+        return "/"
+    candidate = str(next_url).strip()
+    if candidate.startswith("/") and not candidate.startswith("//"):
+        return candidate
+    return "/"
+
+
+def _extract_auth_token(request: Request) -> Optional[str]:
+    """Extracts the session token from Bearer header or cookies."""
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Bearer "):
+        token = auth_header[7:].strip()
+        if token:
+            return token
+
+    token = request.cookies.get("sb_access_token") or request.cookies.get("sb-access-token")
+    if token:
+        return token
+
+    legacy_cookie = request.cookies.get("sdm_auth_session")
+    if legacy_cookie == "authenticated" and (os.getenv("TESTING") == "1" or not is_supabase_configured()):
+        return "local-dev-session-token-admin"
+    return None
+
+
+def _set_auth_cookies(resp: Response, request: Request, access_token: str) -> None:
+    """Sets HTTP-only authentication cookies with appropriate security flags."""
+    is_https = (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto", "").lower() == "https"
+    )
+    cookie_opts = {
+        "httponly": True,
+        "samesite": "lax",
+        "secure": is_https,
+        "max_age": 86400 * 7,
+    }
+    resp.set_cookie(key="sb_access_token", value=access_token, **cookie_opts)
+    resp.set_cookie(key="sdm_auth_session", value="authenticated", **cookie_opts)
 
 
 # =============================================================================
@@ -256,20 +269,7 @@ async def auth_middleware(request: Request, call_next):
         return await call_next(request)
 
     # Extract session token from cookies or Authorization header
-    token = None
-    if "sb_access_token" in request.cookies:
-        token = request.cookies.get("sb_access_token")
-    elif "sb-access-token" in request.cookies:
-        token = request.cookies.get("sb-access-token")
-    elif "sdm_auth_session" in request.cookies:
-        # Legacy session fallback
-        token = request.cookies.get("sdm_auth_session")
-        if token == "authenticated":
-            token = "local-dev-session-token-admin"
-
-    auth_header = request.headers.get("Authorization", "")
-    if auth_header.startswith("Bearer "):
-        token = auth_header[7:].strip()
+    token = _extract_auth_token(request)
 
     # Verify session with Supabase Auth
     user = verify_supabase_token(token)
@@ -313,11 +313,10 @@ def login_page(request: Request, next: str = "/"):
     Renders the modern, responsive Supabase login page.
     If already authenticated, redirects directly to the dashboard or destination URL.
     """
-    token = request.cookies.get("sb_access_token") or request.cookies.get("sdm_auth_session")
-    if token == "authenticated":
-        token = "local-dev-session-token-admin"
+    safe_next = _safe_redirect_url(next)
+    token = _extract_auth_token(request)
     if token and verify_supabase_token(token):
-        return RedirectResponse(url=next, status_code=status.HTTP_302_FOUND)
+        return RedirectResponse(url=safe_next, status_code=status.HTTP_302_FOUND)
 
     cfg = get_public_config()
     from database import is_postgres_connected
@@ -331,15 +330,14 @@ def login_page(request: Request, next: str = "/"):
             "supabase_configured": cfg["is_configured"],
             "is_postgres_connected": is_postgres_connected(),
             "authorized_emails": AUTHORIZED_EMAILS,
-            "default_password": DEFAULT_PASSWORD,
-            "next_url": next,
+            "next_url": safe_next,
             "error": request.query_params.get("error")
         }
     )
 
 
 @app.post("/api/auth/login")
-async def api_auth_login(payload: dict = Body(...)):
+async def api_auth_login(request: Request, payload: dict = Body(...)):
     """
     Supabase email + password authentication endpoint.
     Sets secure HTTP-only session cookies and returns session tokens.
@@ -357,7 +355,7 @@ async def api_auth_login(payload: dict = Body(...)):
     if res.get("success"):
         access_token = res.get("access_token", "")
         refresh_token = res.get("refresh_token", "")
-        
+
         resp = JSONResponse(content={
             "success": True,
             "user": res.get("user"),
@@ -365,21 +363,7 @@ async def api_auth_login(payload: dict = Body(...)):
             "refresh_token": refresh_token,
             "redirect_url": "/"
         })
-        # Set secure HTTP-only cookies
-        resp.set_cookie(
-            key="sb_access_token",
-            value=access_token,
-            httponly=True,
-            samesite="lax",
-            max_age=86400 * 7  # 7 days
-        )
-        resp.set_cookie(
-            key="sdm_auth_session",
-            value="authenticated",
-            httponly=True,
-            samesite="lax",
-            max_age=86400 * 7
-        )
+        _set_auth_cookies(resp, request, access_token)
         return resp
     else:
         return JSONResponse(
@@ -396,25 +380,12 @@ async def form_login(request: Request):
     form = await request.form()
     email = str(form.get("email", form.get("username", ""))).strip()
     password = str(form.get("password", ""))
-    next_url = str(form.get("next", "/"))
+    next_url = _safe_redirect_url(str(form.get("next", "/")))
 
     res = sign_in_with_password(email, password)
     if res.get("success"):
         resp = RedirectResponse(url=next_url, status_code=status.HTTP_302_FOUND)
-        resp.set_cookie(
-            key="sb_access_token",
-            value=res.get("access_token", ""),
-            httponly=True,
-            samesite="lax",
-            max_age=86400 * 7
-        )
-        resp.set_cookie(
-            key="sdm_auth_session",
-            value="authenticated",
-            httponly=True,
-            samesite="lax",
-            max_age=86400 * 7
-        )
+        _set_auth_cookies(resp, request, res.get("access_token", ""))
         return resp
     else:
         cfg = get_public_config()
@@ -438,14 +409,7 @@ def get_auth_session(request: Request):
     """
     Validates current authentication session for front-end session checks.
     """
-    token = request.cookies.get("sb_access_token") or request.cookies.get("sdm_auth_session")
-    if token == "authenticated":
-        token = "local-dev-session-token-admin"
-
-    auth_header = request.headers.get("Authorization", "")
-    if auth_header.startswith("Bearer "):
-        token = auth_header[7:].strip()
-
+    token = _extract_auth_token(request)
     user = verify_supabase_token(token)
     if user:
         return {"authenticated": True, "user": user}
@@ -456,7 +420,7 @@ def get_auth_session(request: Request):
 
 
 @app.post("/api/auth/session")
-def sync_auth_session(payload: dict = Body(...)):
+def sync_auth_session(request: Request, payload: dict = Body(...)):
     """
     Accepts access_token from client-side Supabase JS and sets server HTTP-only cookie.
     """
@@ -464,20 +428,7 @@ def sync_auth_session(payload: dict = Body(...)):
     user = verify_supabase_token(token)
     if user:
         resp = JSONResponse(content={"success": True, "user": user})
-        resp.set_cookie(
-            key="sb_access_token",
-            value=token,
-            httponly=True,
-            samesite="lax",
-            max_age=86400 * 7
-        )
-        resp.set_cookie(
-            key="sdm_auth_session",
-            value="authenticated",
-            httponly=True,
-            samesite="lax",
-            max_age=86400 * 7
-        )
+        _set_auth_cookies(resp, request, token)
         return resp
     return JSONResponse(
         status_code=status.HTTP_401_UNAUTHORIZED,

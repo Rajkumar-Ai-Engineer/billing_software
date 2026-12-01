@@ -924,17 +924,6 @@ function handleSaveAdvance(e) {
     });
 }
 
-// Toast helper
-function showToast(msg, type='info') {
-    const container = document.getElementById('toast-container');
-    if (!container) return;
-    const t = document.createElement('div');
-    t.className = `toast toast-${type}`;
-    t.textContent = msg;
-    container.appendChild(t);
-    setTimeout(() => t.remove(), 3500);
-}
-
 function resetToInitial() {
     window.location.reload();
 }

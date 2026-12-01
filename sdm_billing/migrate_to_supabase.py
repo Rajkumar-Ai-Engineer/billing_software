@@ -222,8 +222,6 @@ def migrate_via_rest(client, source_data: dict, dry_run: bool = False):
 def upload_shop_assets(client):
     """Uploads shop logo and branding assets to Supabase Storage bucket 'shop-assets'."""
     logo_path = SDM_DIR / "static" / "img" / "logo.png"
-    if not logo_path.exists():
-        logo_path = ROOT_DIR / "static" / "img" / "logo.png"
 
     if not logo_path.exists() or not client:
         return

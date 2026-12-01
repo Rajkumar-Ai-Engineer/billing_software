@@ -19,17 +19,29 @@ router = APIRouter()
 templates = Jinja2Templates(directory=str(config.TEMPLATES_DIR))
 
 
+def _serialize_products_with_prices(products: List[Product]) -> List[dict]:
+    settings = config.load_settings()
+    m_cust = settings.get("margin_customer", config.MARGIN_CUSTOMER)
+    m_deal = settings.get("margin_dealer", config.MARGIN_DEALER)
+    result = []
+    for p in products:
+        d = p.to_dict()
+        d["selling_customer"] = calculate_selling_price(
+            p.cost_price, "Customer", margin_customer=m_cust, margin_dealer=m_deal
+        )
+        d["selling_dealer"] = calculate_selling_price(
+            p.cost_price, "Dealer", margin_customer=m_cust, margin_dealer=m_deal
+        )
+        result.append(d)
+    return result
+
+
 @router.get("/products", response_class=HTMLResponse)
 def get_products_page(request: Request, db: Session = Depends(get_db)):
     products = db.query(Product).order_by(Product.name.asc()).all()
     categories = ["All", "Spare Parts", "Service", "Vehicle Sales"]
 
-    prod_list = []
-    for p in products:
-        d = p.to_dict()
-        d["selling_customer"] = calculate_selling_price(p.cost_price, "Customer")
-        d["selling_dealer"] = calculate_selling_price(p.cost_price, "Dealer")
-        prod_list.append(d)
+    prod_list = _serialize_products_with_prices(products)
 
     return templates.TemplateResponse(
         request=request,
@@ -58,13 +70,7 @@ def list_products_api(
         query = query.filter((Product.part_no.ilike(term)) | (Product.name.ilike(term)))
 
     products = query.order_by(Product.name.asc()).all()
-    res = []
-    for p in products:
-        d = p.to_dict()
-        d["selling_customer"] = calculate_selling_price(p.cost_price, "Customer")
-        d["selling_dealer"] = calculate_selling_price(p.cost_price, "Dealer")
-        res.append(d)
-    return res
+    return _serialize_products_with_prices(products)
 
 
 @router.post("/api/products")
@@ -267,10 +273,15 @@ def adjust_stock_api(payload: StockAdjustmentIn, db: Session = Depends(get_db)):
     return {"success": True, "stock_qty": prod.stock_qty, "cost_price": prod.cost_price, "part_no": prod.part_no}
 
 
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+
+
 @router.post("/api/products/upload-preview")
 async def upload_preview_api(file: UploadFile = File(...)):
-    contents = await file.read()
-    items, errors = parse_upload_preview(contents, file.filename)
+    contents = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(contents) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Uploaded file exceeds the 10 MB limit.")
+    items, errors = parse_upload_preview(contents, file.filename or "")
     return {
         "filename": file.filename,
         "total_items": len(items),

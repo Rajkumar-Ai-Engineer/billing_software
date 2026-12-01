@@ -1,6 +1,8 @@
 from pathlib import Path
 import json
 import os
+import threading
+import time
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -11,18 +13,7 @@ for env_file in [ROOT_DIR / ".env.local", ROOT_DIR / ".env", BASE_DIR / ".env.lo
     if env_file.exists():
         load_dotenv(dotenv_path=env_file, override=False)
 
-# Resilient static directory discovery across local and cloud environments (Manus, Vercel, Docker)
 STATIC_DIR = BASE_DIR / "static"
-for _candidate in [
-    BASE_DIR / "static",
-    BASE_DIR.parent / "public" / "static",
-    BASE_DIR.parent / "static",
-    BASE_DIR.parent / "public"
-]:
-    if _candidate.exists() and (_candidate / "css" / "style.css").exists():
-        STATIC_DIR = _candidate
-        break
-
 TEMPLATES_DIR = BASE_DIR / "templates"
 
 # In serverless environments (e.g. Vercel), local filesystem is read-only.
@@ -110,33 +101,48 @@ LABEL_PRESETS = {
 }
 
 
+_settings_lock = threading.Lock()
+_settings_cache: dict | None = None
+_settings_cache_ts: float = 0.0
+_SETTINGS_CACHE_TTL = 5.0
+
+
 def load_settings() -> dict:
     """
     Loads application settings, checking database app_settings first, then local settings.json.
+    Uses a short in-memory TTL cache to avoid repeated DB queries inside product list loops.
     """
-    settings = DEFAULT_SETTINGS.copy()
-    try:
-        from database import SessionLocal
-        from models import AppSetting
-        db = SessionLocal()
-        try:
-            db_setting = db.query(AppSetting).filter(AppSetting.id == "default").first()
-            if db_setting:
-                settings.update(db_setting.to_dict())
-            elif SETTINGS_FILE.exists():
-                with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
-                    saved = json.load(f)
-                    settings.update(saved)
-        finally:
-            db.close()
-    except Exception:
-        if SETTINGS_FILE.exists():
+    global _settings_cache, _settings_cache_ts
+    now = time.monotonic()
+    with _settings_lock:
+        if _settings_cache is not None and (now - _settings_cache_ts) < _SETTINGS_CACHE_TTL:
+            settings = _settings_cache.copy()
+        else:
+            settings = DEFAULT_SETTINGS.copy()
             try:
-                with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
-                    saved = json.load(f)
-                    settings.update(saved)
+                from database import SessionLocal
+                from models import AppSetting
+                db = SessionLocal()
+                try:
+                    db_setting = db.query(AppSetting).filter(AppSetting.id == "default").first()
+                    if db_setting:
+                        settings.update(db_setting.to_dict())
+                    elif SETTINGS_FILE.exists():
+                        with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
+                            saved = json.load(f)
+                            settings.update(saved)
+                finally:
+                    db.close()
             except Exception:
-                pass
+                if SETTINGS_FILE.exists():
+                    try:
+                        with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
+                            saved = json.load(f)
+                            settings.update(saved)
+                    except Exception:
+                        pass
+            _settings_cache = settings.copy()
+            _settings_cache_ts = now
 
     if "SDM_AUTH_ENABLED" in os.environ:
         settings["auth_enabled"] = os.environ["SDM_AUTH_ENABLED"].lower() in ("1", "true", "yes")
@@ -149,6 +155,7 @@ def save_settings(new_settings: dict) -> dict:
     """
     Persists updated settings to both database app_settings and local settings.json.
     """
+    global _settings_cache, _settings_cache_ts
     current = load_settings()
     current.update(new_settings)
     
@@ -189,10 +196,8 @@ def save_settings(new_settings: dict) -> dict:
     except Exception as e:
         print(f"[Settings] Warning saving settings file: {e}")
 
+    with _settings_lock:
+        _settings_cache = current.copy()
+        _settings_cache_ts = time.monotonic()
+
     return current
-
-
-# Authentication & Secrets
-AUTH_ENABLED = True
-AUTH_PASSWORD = os.getenv("SDM_AUTH_PASSWORD", "sdm@admin123")
-SECRET_KEY = os.getenv("SDM_SECRET_KEY", "sdm-motors-secret-key-2026")

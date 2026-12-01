@@ -14,7 +14,6 @@
                     var candidates = [
                         'static/css/style.css',
                         './static/css/style.css',
-                        '/public/static/css/style.css',
                         '/css/style.css',
                         'css/style.css',
                         '/style.css'
@@ -32,10 +31,6 @@
             }
         })();
     </script>
-    <!-- Chart.js CDN for Analytics -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <!-- Supabase JS Client v2 -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <!-- Authentication Session Verification on Every Open & Refresh -->
     <script>
         (async function verifyAuthSession() {
@@ -92,7 +87,7 @@
         <div class="header-container">
             <div class="header-logo-box">
                 <a href="/">
-                    <img src="/static/img/logo.png" alt="Sri Dhanam Motors Logo" class="shop-logo" onerror="this.style.display='none'">
+                    <img src="/static/img/logo.png" alt="Sri Dhanam Motors Logo" class="shop-logo" decoding="async" onerror="this.style.display='none'">
                 </a>
             </div>
             <div class="header-details">

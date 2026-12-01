@@ -115,8 +115,8 @@
                         <tr id="exp-row-{{ exp.id }}">
                             <td>{{ loop.index }}</td>
                             <td><strong>{{ exp.date }}</strong></td>
-                            <td>{{ exp.bill_no if exp.bill_no else '<span style="color:#94a3b8; font-style:italic;">None</span>'|safe }}</td>
-                            <td><strong>{{ exp.product_name if exp.product_name else '<span style="color:#94a3b8; font-style:italic;">Unspecified</span>'|safe }}</strong></td>
+                            <td>{% if exp.bill_no %}{{ exp.bill_no }}{% else %}<span style="color:#94a3b8; font-style:italic;">None</span>{% endif %}</td>
+                            <td><strong>{% if exp.product_name %}{{ exp.product_name }}{% else %}<span style="color:#94a3b8; font-style:italic;">Unspecified</span>{% endif %}</strong></td>
                             <td style="text-align: right; color: #dc2626; font-weight: bold;">₹ {{ "%.2f"|format(exp.price) }}</td>
                             <td style="color: #64748b;">{{ exp.notes }}</td>
                             <td style="text-align: center;">

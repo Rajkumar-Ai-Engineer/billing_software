@@ -1,7 +1,6 @@
 """
 Application entrypoint for deployment environments that look for app.py (e.g. uvicorn app:app).
 Re-exports the production FastAPI ASGI application from main.py.
-For the legacy Streamlit prototype, see app_streamlit.py.
 """
 import os
 import sys

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, Form
 from fastapi.responses import HTMLResponse, StreamingResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 import pandas as pd
 
 from database import get_db
@@ -41,22 +42,24 @@ def get_expenses_page(
     today_records = db.query(DailyExpense).filter(DailyExpense.date == selected_date).order_by(DailyExpense.id.desc()).all()
     today_total = sum(r.price for r in today_records)
 
-    # Query this month's expenses
+    # Aggregate month and all-time totals in SQL
     start_of_month = date(calc_year, calc_month, 1)
     if calc_month == 12:
         end_of_month = date(calc_year + 1, 1, 1)
     else:
         end_of_month = date(calc_year, calc_month + 1, 1)
-    
-    month_records = db.query(DailyExpense).filter(
-        DailyExpense.date >= start_of_month,
-        DailyExpense.date < end_of_month
-    ).order_by(DailyExpense.date.desc(), DailyExpense.id.desc()).all()
-    month_total = sum(r.price for r in month_records)
+
+    month_total = float(
+        db.query(func.coalesce(func.sum(DailyExpense.price), 0.0))
+        .filter(DailyExpense.date >= start_of_month, DailyExpense.date < end_of_month)
+        .scalar() or 0.0
+    )
 
     # Recent expenses (last 100)
     all_recent = db.query(DailyExpense).order_by(DailyExpense.date.desc(), DailyExpense.id.desc()).limit(100).all()
-    all_time_total = sum(r.price for r in db.query(DailyExpense.price).all())
+    all_time_total = float(
+        db.query(func.coalesce(func.sum(DailyExpense.price), 0.0)).scalar() or 0.0
+    )
 
     return templates.TemplateResponse(
         request=request,

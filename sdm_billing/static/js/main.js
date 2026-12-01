@@ -2,6 +2,17 @@
  * Sri Dhanam Motors - Core Client Utilities
  */
 
+// HTML Escaping Utility
+function escapeHtml(val) {
+    if (val === null || val === undefined) return "";
+    return String(val)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
 // Toast Notifications
 function showToast(message, type = "info") {
     const container = document.getElementById("toast-container");
@@ -74,16 +85,16 @@ function renderLabelPreview() {
     html += `<div style="font-size: 10px; font-weight: bold; color: #2E7D32;">SRI DHANAM MOTORS</div>`;
 
     if (opt.type === "battery") {
-        html += `<div style="font-size: 14px; font-weight: bold;">${opt.serial || "SDM0001"}</div>`;
-        html += `<div style="font-size: 10px;">${opt.battery_type || "LFP"} ${opt.voltage || 48}V ${opt.ah || 30}Ah</div>`;
+        html += `<div style="font-size: 14px; font-weight: bold;">${escapeHtml(opt.serial || "SDM0001")}</div>`;
+        html += `<div style="font-size: 10px;">${escapeHtml(opt.battery_type || "LFP")} ${escapeHtml(opt.voltage || 48)}V ${escapeHtml(opt.ah || 30)}Ah</div>`;
         html += `<div style="font-size: 9px; color: #64748b; margin-top: 4px;">[Code128 Barcode]</div>`;
     } else if (opt.type === "invoice") {
-        html += `<div style="font-size: 13px; font-weight: bold;">INV: ${opt.invoice_no || "INV-001"}</div>`;
+        html += `<div style="font-size: 13px; font-weight: bold;">INV: ${escapeHtml(opt.invoice_no || "INV-001")}</div>`;
         html += `<div style="font-size: 9px; color: #64748b; margin-top: 4px;">[Invoice Barcode]</div>`;
     } else {
-        html += `<div style="font-size: 10px; font-weight: bold;">${opt.name || "Product Name"}</div>`;
+        html += `<div style="font-size: 10px; font-weight: bold;">${escapeHtml(opt.name || "Product Name")}</div>`;
         html += `<div style="font-size: 11px; font-weight: bold; letter-spacing: 1px;">||||||||||||||||||||</div>`;
-        html += `<div style="font-size: 9px;">${opt.part_no || "SDM-PART"}</div>`;
+        html += `<div style="font-size: 9px;">${escapeHtml(opt.part_no || "SDM-PART")}</div>`;
         if (showPrice && opt.price) {
             html += `<div style="font-size: 11px; font-weight: bold; color: #000;">MRP: ${formatINR(opt.price)}</div>`;
         }

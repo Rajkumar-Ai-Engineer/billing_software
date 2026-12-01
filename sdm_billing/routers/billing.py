@@ -11,7 +11,7 @@ from models import Product, Invoice, InvoiceItem, StockMovement
 from schemas import InvoiceCreate
 from services.pricing import calculate_selling_price, calculate_line_item, calculate_totals, format_inr
 from services.invoice_no import generate_invoice_no
-from services.qr import generate_barcode_base64, generate_qr_base64
+from services.qr import generate_barcode_base64
 import config
 
 router = APIRouter()
@@ -103,6 +103,10 @@ def get_billing_products(
     if category == "Vehicle Sales" and effective_margin is None:
         effective_margin = 15.0
 
+    settings = config.load_settings()
+    margin_cust = settings.get("margin_customer", config.MARGIN_CUSTOMER)
+    margin_deal = settings.get("margin_dealer", config.MARGIN_DEALER)
+
     result = []
     for p in products:
         item_margin = effective_margin
@@ -110,7 +114,13 @@ def get_billing_products(
             item_margin = 15.0
         elif p.category != "Vehicle Sales" and effective_margin is not None:
             item_margin = None
-        selling_price = calculate_selling_price(p.cost_price, buyer_type, margin_percent=item_margin)
+        selling_price = calculate_selling_price(
+            p.cost_price,
+            buyer_type,
+            margin_percent=item_margin,
+            margin_customer=margin_cust,
+            margin_dealer=margin_deal,
+        )
         result.append({
             "id": p.id,
             "part_no": p.part_no,
@@ -196,9 +206,14 @@ def save_invoice(invoice_data: InvoiceCreate, db: Session = Depends(get_db)):
 
     # Begin transaction
     try:
-        # 1. Validate stock availability and category compatibility for all items
+        # 1. Batch-fetch all products in a single query and validate stock + category compatibility
+        part_nos = list({item.part_no for item in invoice_data.items})
+        products_list = db.query(Product).filter(Product.part_no.in_(part_nos)).with_for_update().all()
+        product_map = {p.part_no: p for p in products_list}
+
+        requested_totals: dict[str, int] = {}
         for item in invoice_data.items:
-            product = db.query(Product).filter(Product.part_no == item.part_no).with_for_update().first()
+            product = product_map.get(item.part_no)
             if not product:
                 raise HTTPException(status_code=400, detail=f"Product with Part No '{item.part_no}' not found.")
             if invoice_data.category == "Spare Parts" and product.category != "Spare Parts":
@@ -221,24 +236,26 @@ def save_invoice(invoice_data: InvoiceCreate, db: Session = Depends(get_db)):
                     status_code=400,
                     detail=f"Product '{product.name}' ({product.part_no}) is OUT OF STOCK! (Available: 0)"
                 )
-            if item.qty > product.stock_qty:
+            new_req = requested_totals.get(item.part_no, 0) + item.qty
+            if new_req > product.stock_qty:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Not enough stock for '{product.name}'. Available: {product.stock_qty}, Requested: {item.qty}"
+                    detail=f"Not enough stock for '{product.name}'. Available: {product.stock_qty}, Requested: {new_req}"
                 )
+            requested_totals[item.part_no] = new_req
 
         # 2. Generate Invoice Number inside transaction
         inv_no = generate_invoice_no(db, invoice_data.category)
         today = date.today()
         now_time = datetime.now().strftime("%I:%M %p")
 
-        # 3. Calculate server-side verified totals
+        # 3. Calculate server-side verified totals using already-locked product objects
         line_records = []
         base_total = 0.0
         gst_total = 0.0
 
         for item in invoice_data.items:
-            product = db.query(Product).filter(Product.part_no == item.part_no).first()
+            product = product_map[item.part_no]
             # Calculate item using server-side formula to prevent tampering
             current_margin = item_margin
             if product.category == "Vehicle Sales" and current_margin is None:

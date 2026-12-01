@@ -71,15 +71,17 @@ function prependBatteryRow(b) {
     if (!tbody) return;
 
     const tr = document.createElement("tr");
+    const safeSerial = escapeHtml(b.serial);
+    const safeType = escapeHtml(b.type);
     tr.innerHTML = `
-        <td><strong>${b.serial}</strong></td>
-        <td><span class="badge-pill">${b.type}</span></td>
+        <td><strong>${safeSerial}</strong></td>
+        <td><span class="badge-pill">${safeType}</span></td>
         <td>${b.voltage}V</td>
         <td>${b.ah}Ah</td>
-        <td>${b.created_at}</td>
+        <td>${escapeHtml(b.created_at)}</td>
         <td><span class="badge-available">In Stock</span></td>
         <td>
-            <button type="button" class="btn btn-sm btn-outline-primary" onclick="openBatteryPrintModal('${b.serial}', '${b.type}', ${b.voltage}, ${b.ah})">🏷️ Print</button>
+            <button type="button" class="btn btn-sm btn-outline-primary" onclick="openBatteryPrintModal('${safeSerial}', '${safeType}', ${Number(b.voltage)}, ${Number(b.ah)})">🏷️ Print</button>
         </td>
     `;
 

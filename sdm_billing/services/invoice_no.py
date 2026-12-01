@@ -23,7 +23,11 @@ def generate_invoice_no(db: Session, category: str = None, year: int = None) -> 
     pattern = rf"^{re.escape(prefix)}(\d+)$"
 
     with _lock:
-        invoices = db.query(Invoice.invoice_no).all()
+        invoices = (
+            db.query(Invoice.invoice_no)
+            .filter(Invoice.invoice_no.ilike(f"{prefix}%"))
+            .all()
+        )
         max_seq = 0
         for (inv_no,) in invoices:
             if not inv_no:

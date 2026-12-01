@@ -10,7 +10,7 @@ from models import LabelPrintLog, Product
 from schemas import LabelPrintRequest, SettingsUpdate
 from services.labels import build_label_commands, build_tspl, build_zpl, build_epl
 from services.printer import get_installed_printers, send_raw_to_printer
-from services.qr import generate_qr_base64, generate_barcode_base64
+from services.qr import generate_barcode_base64
 from services.pricing import calculate_selling_price, format_inr
 import config
 

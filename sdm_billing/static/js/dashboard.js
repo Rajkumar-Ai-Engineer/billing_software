@@ -22,16 +22,25 @@ function onDateChanged() {
     fetchDashboardData();
 }
 
+let dashboardAbortController = null;
+
 async function fetchDashboardData() {
+    if (dashboardAbortController) {
+        dashboardAbortController.abort();
+    }
+    dashboardAbortController = new AbortController();
+
     const targetDate = document.getElementById("dash-date").value;
     const url = `/api/dashboard?period=${encodeURIComponent(currentPeriod)}&target_date=${encodeURIComponent(targetDate)}`;
 
     try {
-        const res = await fetch(url);
+        const res = await fetch(url, { signal: dashboardAbortController.signal });
         const data = await res.json();
         updateDashboardUI(data);
     } catch (e) {
-        showToast("Error fetching dashboard reports: " + e.message, "error");
+        if (e.name !== "AbortError") {
+            showToast("Error fetching dashboard reports: " + e.message, "error");
+        }
     }
 }
 
@@ -167,21 +176,24 @@ function renderRecentInvoices(invoices) {
         return;
     }
 
-    tbody.innerHTML = "";
+    const fragment = document.createDocumentFragment();
     invoices.forEach(inv => {
         const tr = document.createElement("tr");
+        const safeInvUrl = `/invoice/${encodeURIComponent(inv.invoice_no)}/print`;
         tr.innerHTML = `
-            <td><strong>${inv.invoice_no}</strong></td>
-            <td>${inv.date}</td>
-            <td><span class="badge-pill">${inv.category}</span></td>
-            <td>${inv.customer}</td>
+            <td><strong>${escapeHtml(inv.invoice_no)}</strong></td>
+            <td>${escapeHtml(inv.date)}</td>
+            <td><span class="badge-pill">${escapeHtml(inv.category)}</span></td>
+            <td>${escapeHtml(inv.customer)}</td>
             <td><strong>${formatINR(inv.grand_total)}</strong></td>
             <td>
-                <button type="button" class="btn btn-xs btn-outline-primary" onclick="printUrlSilently('/invoice/${encodeURIComponent(inv.invoice_no)}/print')">Reprint</button>
+                <button type="button" class="btn btn-xs btn-outline-primary" onclick="printUrlSilently('${escapeHtml(safeInvUrl)}')">Reprint</button>
             </td>
         `;
-        tbody.appendChild(tr);
+        fragment.appendChild(tr);
     });
+    tbody.innerHTML = "";
+    tbody.appendChild(fragment);
 }
 
 function renderLowStock(items) {
@@ -193,14 +205,16 @@ function renderLowStock(items) {
         return;
     }
 
-    tbody.innerHTML = "";
+    const fragment = document.createDocumentFragment();
     items.forEach(p => {
         const tr = document.createElement("tr");
         tr.innerHTML = `
-            <td><strong>${p.part_no}</strong></td>
-            <td>${p.name}</td>
+            <td><strong>${escapeHtml(p.part_no)}</strong></td>
+            <td>${escapeHtml(p.name)}</td>
             <td class="stock-low"><strong>${p.stock_qty}</strong></td>
         `;
-        tbody.appendChild(tr);
+        fragment.appendChild(tr);
     });
+    tbody.innerHTML = "";
+    tbody.appendChild(fragment);
 }

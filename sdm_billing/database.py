@@ -74,16 +74,25 @@ if DATABASE_URL and not is_placeholder:
     else:
         engine_options.update(pool_recycle=300, pool_size=5, max_overflow=10)
 
-    candidates = [url_normalized]
+    candidates = []
     if "postgresql+psycopg://" in url_normalized:
-        candidates.append(url_normalized.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1))
-        candidates.append(url_normalized.replace("postgresql+psycopg://", "postgresql://", 1))
+        candidates.extend([
+            url_normalized,
+            url_normalized.replace("postgresql+psycopg://", "postgresql://", 1),
+        ])
     elif "postgresql+psycopg2://" in url_normalized:
-        candidates.append(url_normalized.replace("postgresql+psycopg2://", "postgresql+psycopg://", 1))
-        candidates.append(url_normalized.replace("postgresql+psycopg2://", "postgresql://", 1))
+        candidates.extend([
+            url_normalized.replace("postgresql+psycopg2://", "postgresql+psycopg://", 1),
+            url_normalized,
+            url_normalized.replace("postgresql+psycopg2://", "postgresql://", 1),
+        ])
     elif "postgresql://" in url_normalized and "+psycopg" not in url_normalized:
-        candidates.append(url_normalized.replace("postgresql://", "postgresql+psycopg2://", 1))
-        candidates.append(url_normalized.replace("postgresql://", "postgresql+psycopg://", 1))
+        candidates.extend([
+            url_normalized.replace("postgresql://", "postgresql+psycopg://", 1),
+            url_normalized,
+        ])
+    else:
+        candidates.append(url_normalized)
 
     for candidate_url in candidates:
         try:

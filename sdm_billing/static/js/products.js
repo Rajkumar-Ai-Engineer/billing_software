@@ -176,6 +176,35 @@ function switchModalToAdd() {
     openQuickAddModal(partNo, name, currentStock);
 }
 
+function updateProductRowStock(partNo, stockQty, name, highlightColor) {
+    const row = document.getElementById(`row-${partNo}`);
+    if (!row) return;
+
+    const stockCell = row.querySelector(".stock-cell");
+    if (stockCell) {
+        stockCell.innerHTML = `<strong>${stockQty}</strong>`;
+        stockCell.classList.toggle("stock-low", stockQty <= 3);
+    }
+
+    row.style.transition = "background-color 0.4s ease";
+    row.style.backgroundColor = highlightColor;
+    setTimeout(() => { row.style.backgroundColor = ""; }, 1200);
+
+    const safeName = (name || "").replace(/'/g, "\\'");
+    const stockBtn = row.querySelector("button[title='Adjust Stock']");
+    if (stockBtn) {
+        stockBtn.setAttribute("onclick", `openStockAdjustModal('${partNo}', '${safeName}', ${stockQty})`);
+    }
+    const addBtn = row.querySelector(".btn-add-stock");
+    if (addBtn) {
+        addBtn.setAttribute("onclick", `openQuickAddModal('${partNo}', '${safeName}', ${stockQty})`);
+    }
+    const reduceBtn = row.querySelector(".btn-reduce-stock");
+    if (reduceBtn) {
+        reduceBtn.setAttribute("onclick", `openQuickReduceModal('${partNo}', '${safeName}', ${stockQty})`);
+    }
+}
+
 async function submitQuickAdd() {
     const partNo = document.getElementById("qa-part-no").value;
     const qty = parseInt(document.getElementById("qa-qty").value);
@@ -200,37 +229,7 @@ async function submitQuickAdd() {
         if (data.success) {
             showToast(`➕ Added ${data.added} to ${data.part_no}! Total Stock: ${data.stock_qty}. Saved to Excel.`, "success");
             closeModal("quick-add-modal");
-
-            // Update row in table immediately without needing full page reload
-            const row = document.getElementById(`row-${partNo}`);
-            if (row) {
-                const stockCell = row.querySelector(".stock-cell");
-                if (stockCell) {
-                    stockCell.innerHTML = `<strong>${data.stock_qty}</strong>`;
-                    if (data.stock_qty > 3) {
-                        stockCell.classList.remove("stock-low");
-                    }
-                }
-                // Highlight row briefly
-                row.style.transition = "background-color 0.4s ease";
-                row.style.backgroundColor = "#dcfce7";
-                setTimeout(() => { row.style.backgroundColor = ""; }, 1200);
-
-                // Update onclick handlers with new stock
-                const safeName = (data.name || "").replace(/'/g, "\\'");
-                const stockBtn = row.querySelector("button[title='Adjust Stock']");
-                if (stockBtn) {
-                    stockBtn.setAttribute("onclick", `openStockAdjustModal('${partNo}', '${safeName}', ${data.stock_qty})`);
-                }
-                const addBtn = row.querySelector(".btn-add-stock");
-                if (addBtn) {
-                    addBtn.setAttribute("onclick", `openQuickAddModal('${partNo}', '${safeName}', ${data.stock_qty})`);
-                }
-                const reduceBtn = row.querySelector(".btn-reduce-stock");
-                if (reduceBtn) {
-                    reduceBtn.setAttribute("onclick", `openQuickReduceModal('${partNo}', '${safeName}', ${data.stock_qty})`);
-                }
-            }
+            updateProductRowStock(partNo, data.stock_qty, data.name, "#dcfce7");
         } else {
             showToast("Failed to add stock: " + (data.detail || "Error"), "error");
         }
@@ -320,39 +319,7 @@ async function submitQuickReduce() {
         if (data.success) {
             showToast(`➖ Reduced ${data.reduced} from ${data.part_no}! Total Stock: ${data.stock_qty}. Saved to Excel.`, "success");
             closeModal("quick-reduce-modal");
-
-            // Update row in table immediately without needing full page reload
-            const row = document.getElementById(`row-${partNo}`);
-            if (row) {
-                const stockCell = row.querySelector(".stock-cell");
-                if (stockCell) {
-                    stockCell.innerHTML = `<strong>${data.stock_qty}</strong>`;
-                    if (data.stock_qty <= 3) {
-                        stockCell.classList.add("stock-low");
-                    } else {
-                        stockCell.classList.remove("stock-low");
-                    }
-                }
-                // Highlight row briefly
-                row.style.transition = "background-color 0.4s ease";
-                row.style.backgroundColor = "#fee2e2";
-                setTimeout(() => { row.style.backgroundColor = ""; }, 1200);
-
-                // Update onclick handlers with new stock
-                const safeName = (data.name || "").replace(/'/g, "\\'");
-                const stockBtn = row.querySelector("button[title='Adjust Stock']");
-                if (stockBtn) {
-                    stockBtn.setAttribute("onclick", `openStockAdjustModal('${partNo}', '${safeName}', ${data.stock_qty})`);
-                }
-                const addBtn = row.querySelector(".btn-add-stock");
-                if (addBtn) {
-                    addBtn.setAttribute("onclick", `openQuickAddModal('${partNo}', '${safeName}', ${data.stock_qty})`);
-                }
-                const reduceBtn = row.querySelector(".btn-reduce-stock");
-                if (reduceBtn) {
-                    reduceBtn.setAttribute("onclick", `openQuickReduceModal('${partNo}', '${safeName}', ${data.stock_qty})`);
-                }
-            }
+            updateProductRowStock(partNo, data.stock_qty, data.name, "#fee2e2");
         } else {
             showToast("Failed to reduce stock: " + (data.detail || "Error"), "error");
         }
@@ -485,26 +452,28 @@ async function previewUploadedFile(file) {
         if (data.errors && data.errors.length > 0) {
             errBadge.style.display = "inline-block";
             errBox.style.display = "block";
-            errBox.innerHTML = `<strong>Validation Notes (${data.errors.length}):</strong><br>` + data.errors.slice(0, 5).join("<br>");
+            errBox.innerHTML = `<strong>Validation Notes (${data.errors.length}):</strong><br>` + data.errors.slice(0, 5).map(escapeHtml).join("<br>");
         } else {
             errBadge.style.display = "none";
             errBox.style.display = "none";
         }
 
         const tbody = document.getElementById("upload-preview-table").querySelector("tbody");
-        tbody.innerHTML = "";
+        const fragment = document.createDocumentFragment();
         data.items.slice(0, 50).forEach(item => {
             const tr = document.createElement("tr");
             tr.innerHTML = `
-                <td><strong>${item.part_no}</strong></td>
-                <td>${item.name}</td>
+                <td><strong>${escapeHtml(item.part_no)}</strong></td>
+                <td>${escapeHtml(item.name)}</td>
                 <td>₹ ${item.cost_price}</td>
                 <td>${item.gst_percent}%</td>
-                <td>${item.category}</td>
+                <td>${escapeHtml(item.category)}</td>
                 <td>${item.stock_qty}</td>
             `;
-            tbody.appendChild(tr);
+            fragment.appendChild(tr);
         });
+        tbody.innerHTML = "";
+        tbody.appendChild(fragment);
 
         document.getElementById("upload-preview-area").style.display = "block";
         document.getElementById("btn-commit-upload").style.display = "inline-block";

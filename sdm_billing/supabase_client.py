@@ -1,6 +1,10 @@
+import hashlib
 import os
+import threading
+import time
 from pathlib import Path
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, Tuple
+import httpx
 from dotenv import load_dotenv
 
 # Load .env.local then .env from workspace root or sdm_billing
@@ -92,14 +96,13 @@ def get_supabase_client(use_service_role: bool = False) -> Optional[Client]:
 def get_public_config() -> Dict[str, Any]:
     """
     Returns safe, non-sensitive configuration to be delivered to frontend clients.
-    NEVER exposes SUPABASE_SERVICE_ROLE_KEY!
+    NEVER exposes SUPABASE_SERVICE_ROLE_KEY or passwords!
     """
     return {
         "supabase_url": SUPABASE_URL if is_supabase_configured() else "",
         "supabase_anon_key": SUPABASE_ANON_KEY if is_supabase_configured() else "",
         "is_configured": is_supabase_configured(),
         "authorized_emails": AUTHORIZED_EMAILS,
-        "default_password": DEFAULT_PASSWORD
     }
 
 
@@ -114,8 +117,7 @@ def check_google_provider_status() -> Dict[str, Any]:
             "reason": "testing_or_not_configured"
         }
     try:
-        import requests
-        res = requests.get(
+        res = httpx.get(
             f"{SUPABASE_URL}/auth/v1/settings",
             headers={"apikey": SUPABASE_ANON_KEY},
             timeout=3.0
@@ -131,6 +133,21 @@ def check_google_provider_status() -> Dict[str, Any]:
     except Exception as e:
         return {"enabled": False, "error": str(e)}
     return {"enabled": False}
+
+
+def _allow_local_dev_auth() -> bool:
+    """Local dev token/password fallback is only permitted in test mode or when Supabase is unconfigured."""
+    return os.getenv("TESTING") == "1" or not is_supabase_configured()
+
+
+_token_cache_lock = threading.Lock()
+_token_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_TOKEN_CACHE_TTL = 60.0
+_TOKEN_CACHE_MAX = 256
+
+
+def _token_cache_key(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def sign_in_with_password(email: str, password: str) -> Dict[str, Any]:
@@ -149,12 +166,14 @@ def sign_in_with_password(email: str, password: str) -> Dict[str, Any]:
 
     client = get_supabase_client()
     if not client:
-        # Fallback for development / offline mode
+        if not _allow_local_dev_auth():
+            return {"success": False, "error": "Authentication service unavailable."}
+        # Fallback for development / test mode
         import config
         settings = config.load_settings()
         expected_pwd = settings.get("auth_password", DEFAULT_PASSWORD)
-        
-        if is_email_authorized(clean_email) and (password == DEFAULT_PASSWORD or password == expected_pwd or password == "sdm@admin123"):
+
+        if password in (DEFAULT_PASSWORD, expected_pwd, "sdm@admin123"):
             return {
                 "success": True,
                 "access_token": f"local-dev-session-token-{clean_email}",
@@ -200,46 +219,29 @@ def sign_in_with_password(email: str, password: str) -> Dict[str, Any]:
                 "expires_at": res.session.expires_at,
                 "is_local_fallback": False
             }
-        else:
-            return {"success": False, "error": "Authentication failed: No session returned from Supabase"}
+        return {"success": False, "error": "Authentication failed: No session returned from Supabase"}
     except Exception as e:
         err_msg = str(e)
         if "Invalid login credentials" in err_msg:
             err_msg = "Invalid email or password. Please verify your credentials."
         elif "Email not confirmed" in err_msg:
             err_msg = "Email address not confirmed in Supabase. Please verify your account."
-        
-        # Test local fallback if client network failed
-        import config
-        settings = config.load_settings()
-        expected_pwd = settings.get("auth_password", DEFAULT_PASSWORD)
-        if is_email_authorized(clean_email) and (password == DEFAULT_PASSWORD or password == expected_pwd or password == "sdm@admin123"):
-            return {
-                "success": True,
-                "access_token": f"local-dev-session-token-{clean_email}",
-                "refresh_token": "local-dev-refresh-token",
-                "user": {
-                    "id": f"local-{clean_email}",
-                    "email": clean_email,
-                    "role": "authenticated",
-                    "user_metadata": {"full_name": "Sri Dhanam Motors Admin", "is_local_dev": True}
-                },
-                "is_local_fallback": True
-            }
         return {"success": False, "error": err_msg}
 
 
 def verify_supabase_token(access_token: Optional[str]) -> Optional[Dict[str, Any]]:
     """
-    Verifies a user's session token using Supabase Auth.
+    Verifies a user's session token using Supabase Auth (with short TTL cache).
     Strictly verifies that the authenticated user's email is in the authorized whitelist.
     Returns user details dict if valid, or None if expired/unauthorized.
     """
     if not access_token:
         return None
 
-    # Handle local dev token fallback
+    # Local dev token fallback ONLY permitted in test mode or when Supabase is unconfigured
     if access_token.startswith("local-dev-session-token"):
+        if not _allow_local_dev_auth():
+            return None
         token_email = access_token.replace("local-dev-session-token-", "")
         if token_email in ("admin", "local-dev-session-token"):
             token_email = "sdmortrs@gmail.com"
@@ -250,6 +252,13 @@ def verify_supabase_token(access_token: Optional[str]) -> Optional[Dict[str, Any
             "user_metadata": {"full_name": "Sri Dhanam Motors Admin", "is_local_dev": True}
         }
 
+    cache_key = _token_cache_key(access_token)
+    now = time.monotonic()
+    with _token_cache_lock:
+        cached = _token_cache.get(cache_key)
+        if cached and (now - cached[0]) < _TOKEN_CACHE_TTL:
+            return cached[1]
+
     client = get_supabase_client()
     if not client:
         return None
@@ -259,24 +268,30 @@ def verify_supabase_token(access_token: Optional[str]) -> Optional[Dict[str, Any
         if res and res.user:
             user_email = (res.user.email or "").strip().lower()
             if not is_email_authorized(user_email):
-                # Unauthorized user logged in via OAuth or external provider
                 return None
-            return {
+            user_dict = {
                 "id": res.user.id,
                 "email": res.user.email,
                 "role": "authenticated",
                 "user_metadata": res.user.user_metadata or {}
             }
+            with _token_cache_lock:
+                if len(_token_cache) >= _TOKEN_CACHE_MAX:
+                    _token_cache.clear()
+                _token_cache[cache_key] = (now, user_dict)
+            return user_dict
         return None
     except Exception:
-        # Token expired or invalid
         return None
 
 
 def sign_out_session(access_token: Optional[str] = None) -> bool:
     """
-    Signs out the user session from Supabase Auth.
+    Signs out the user session from Supabase Auth and evicts token from verification cache.
     """
+    if access_token:
+        with _token_cache_lock:
+            _token_cache.pop(_token_cache_key(access_token), None)
     client = get_supabase_client()
     if client and access_token:
         try:

@@ -106,35 +106,17 @@ def get_daily_attendance_register(target_date: date, db: Session) -> List[Dict[s
     return result
 
 
-def calculate_worker_salary(
+def _compute_worker_salary(
     worker: Worker,
     year: int,
     month: int,
-    db: Session,
-    standard_30_days: bool = False
+    records: List[Attendance],
+    advances: List[SalaryAdvance],
+    standard_30_days: bool = False,
 ) -> Dict[str, Any]:
-    """
-    Calculates overall monthly salary for a worker based on the shop attendance policy:
-    1. Base pay with 1 day paid leave allowed per month:
-       - Present in 30 days (0 leave): Salary is full (same).
-       - Present in 29 days (1 leave): Salary is full (same - 1 day paid leave).
-    2. 2+ days leave reduces 1 day salary per extra leave day:
-       - 2 days leave: 1 day salary reduced (deductible days = 2 - 1 = 1).
-       - 3 days leave: 2 days salary reduced (deductible days = 3 - 1 = 2).
-       - N days leave: (N - 1) days salary reduced.
-    """
+    """Pure salary computation from pre-fetched attendance and advance records."""
     days_in_month = calendar.monthrange(year, month)[1]
     divisor_days = 30 if standard_30_days else days_in_month
-
-    start_date = date(year, month, 1)
-    end_date = date(year, month, days_in_month)
-
-    # Query attendance records in the month
-    records = db.query(Attendance).filter(
-        Attendance.worker_id == worker.id,
-        Attendance.date >= start_date,
-        Attendance.date <= end_date
-    ).all()
 
     present_count = 0.0
     absent_count = 0.0
@@ -152,8 +134,7 @@ def calculate_worker_salary(
 
     total_marked_days = len(records)
 
-    # Exact Paid Leave Formula:
-    # 1 day paid leave per month is allowed without salary deduction.
+    # Exact Paid Leave Formula: 1 day paid leave per month allowed without deduction.
     if absent_count <= ALLOWED_PAID_LEAVES:
         paid_leaves_used = absent_count
         deductible_leave_days = 0.0
@@ -161,26 +142,14 @@ def calculate_worker_salary(
         paid_leaves_used = ALLOWED_PAID_LEAVES
         deductible_leave_days = absent_count - ALLOWED_PAID_LEAVES
 
-    # Daily wage rate
     daily_wage = round(worker.monthly_salary / divisor_days, 2)
-
-    # Salary deduction for unpaid leaves
     deduction_amount = round(deductible_leave_days * daily_wage, 2)
-
-    # Query salary advances in this month
-    advances = db.query(SalaryAdvance).filter(
-        SalaryAdvance.worker_id == worker.id,
-        SalaryAdvance.date >= start_date,
-        SalaryAdvance.date <= end_date
-    ).all()
     total_advances = round(sum(adv.amount for adv in advances), 2)
 
-    # Net payable salary
     gross_salary = worker.monthly_salary
     salary_after_leaves = max(0.0, round(gross_salary - deduction_amount, 2))
     net_payable_salary = max(0.0, round(salary_after_leaves - total_advances, 2))
 
-    # Determine status tag / rule explanation
     if absent_count == 0:
         rule_tag = "Full Salary (0 Leaves)"
         status_color = "success"
@@ -221,6 +190,42 @@ def calculate_worker_salary(
     }
 
 
+def calculate_worker_salary(
+    worker: Worker,
+    year: int,
+    month: int,
+    db: Session,
+    standard_30_days: bool = False
+) -> Dict[str, Any]:
+    """
+    Calculates overall monthly salary for a worker based on the shop attendance policy:
+    1. Base pay with 1 day paid leave allowed per month:
+       - Present in 30 days (0 leave): Salary is full (same).
+       - Present in 29 days (1 leave): Salary is full (same - 1 day paid leave).
+    2. 2+ days leave reduces 1 day salary per extra leave day:
+       - 2 days leave: 1 day salary reduced (deductible days = 2 - 1 = 1).
+       - 3 days leave: 2 days salary reduced (deductible days = 3 - 1 = 2).
+       - N days leave: (N - 1) days salary reduced.
+    """
+    days_in_month = calendar.monthrange(year, month)[1]
+    start_date = date(year, month, 1)
+    end_date = date(year, month, days_in_month)
+
+    records = db.query(Attendance).filter(
+        Attendance.worker_id == worker.id,
+        Attendance.date >= start_date,
+        Attendance.date <= end_date
+    ).all()
+
+    advances = db.query(SalaryAdvance).filter(
+        SalaryAdvance.worker_id == worker.id,
+        SalaryAdvance.date >= start_date,
+        SalaryAdvance.date <= end_date
+    ).all()
+
+    return _compute_worker_salary(worker, year, month, records, advances, standard_30_days=standard_30_days)
+
+
 def calculate_monthly_payroll(
     year: int,
     month: int,
@@ -228,18 +233,49 @@ def calculate_monthly_payroll(
     standard_30_days: bool = False
 ) -> Dict[str, Any]:
     """
-    Calculates monthly payroll summary for all active workers.
+    Calculates monthly payroll summary for all active workers using batched DB queries.
     """
     workers = db.query(Worker).filter(Worker.active == True).order_by(Worker.id).all()
-    worker_salaries = []
+    days_in_month = calendar.monthrange(year, month)[1]
+    start_date = date(year, month, 1)
+    end_date = date(year, month, days_in_month)
 
+    worker_ids = [w.id for w in workers]
+    att_by_worker: Dict[int, List[Attendance]] = {wid: [] for wid in worker_ids}
+    adv_by_worker: Dict[int, List[SalaryAdvance]] = {wid: [] for wid in worker_ids}
+
+    if worker_ids:
+        all_att = db.query(Attendance).filter(
+            Attendance.worker_id.in_(worker_ids),
+            Attendance.date >= start_date,
+            Attendance.date <= end_date
+        ).all()
+        for r in all_att:
+            att_by_worker[r.worker_id].append(r)
+
+        all_adv = db.query(SalaryAdvance).filter(
+            SalaryAdvance.worker_id.in_(worker_ids),
+            SalaryAdvance.date >= start_date,
+            SalaryAdvance.date <= end_date
+        ).all()
+        for a in all_adv:
+            adv_by_worker[a.worker_id].append(a)
+
+    worker_salaries = []
     total_gross = 0.0
     total_deductions = 0.0
     total_advances = 0.0
     total_net_payout = 0.0
 
     for idx, w in enumerate(workers, start=1):
-        sal = calculate_worker_salary(w, year, month, db, standard_30_days=standard_30_days)
+        sal = _compute_worker_salary(
+            w,
+            year,
+            month,
+            att_by_worker.get(w.id, []),
+            adv_by_worker.get(w.id, []),
+            standard_30_days=standard_30_days,
+        )
         sal["s_no"] = idx
         worker_salaries.append(sal)
 
@@ -247,8 +283,6 @@ def calculate_monthly_payroll(
         total_deductions += sal["deduction_amount"]
         total_advances += sal["total_advances"]
         total_net_payout += sal["net_payable_salary"]
-
-    days_in_month = calendar.monthrange(year, month)[1]
 
     return {
         "year": year,

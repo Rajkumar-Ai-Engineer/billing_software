@@ -44,17 +44,17 @@ def get_purchases_page(
     total_qty = sum(p.total_qty for p in all_purchases)
     total_bills = len(all_purchases)
 
-    # This month's purchases
+    # This month's purchases (computed from already-loaded records to avoid duplicate DB query)
     start_of_month = date(calc_year, calc_month, 1)
     if calc_month == 12:
         end_of_month = date(calc_year + 1, 1, 1)
     else:
         end_of_month = date(calc_year, calc_month + 1, 1)
-    
-    month_purchases = db.query(PurchaseInvoice).filter(
-        PurchaseInvoice.received_date >= start_of_month,
-        PurchaseInvoice.received_date < end_of_month
-    ).order_by(PurchaseInvoice.received_date.desc(), PurchaseInvoice.id.desc()).all()
+
+    month_purchases = [
+        p for p in all_purchases
+        if p.received_date and start_of_month <= p.received_date < end_of_month
+    ]
     month_amount = sum(p.price for p in month_purchases)
     month_qty = sum(p.total_qty for p in month_purchases)
 

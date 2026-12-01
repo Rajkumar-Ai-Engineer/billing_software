@@ -8,13 +8,9 @@ import config
 
 def sync_products_to_excel_files(db: Session) -> dict:
     """
-    Synchronizes all products from SQLite database to CSV and Excel files:
-    - sdm_billing/data/products_master.csv
-    - sdm_billing/data/products_master.xlsx
-    - root products_master.csv
-    - root products_master.xlsx
-    Ensures that when products or stock are added in the website,
-    they are permanently stored in the Excel files so next time they will show.
+    Synchronizes all products from the database to DATA_DIR CSV and Excel files:
+    - <DATA_DIR>/products_master.csv
+    - <DATA_DIR>/products_master.xlsx
     """
     products = db.query(Product).order_by(Product.name.asc()).all()
     rows = []
@@ -39,8 +35,6 @@ def sync_products_to_excel_files(db: Session) -> dict:
     targets = [
         config.DATA_DIR / "products_master.csv",
         config.DATA_DIR / "products_master.xlsx",
-        config.BASE_DIR.parent / "products_master.csv",
-        config.BASE_DIR.parent / "products_master.xlsx"
     ]
 
     saved_paths = []

@@ -13,7 +13,13 @@ def round_cur(val: Decimal) -> Decimal:
     return val.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def calculate_selling_price(cost_price: float, buyer_type: str = "Customer", margin_percent: float = None) -> float:
+def calculate_selling_price(
+    cost_price: float,
+    buyer_type: str = "Customer",
+    margin_percent: float = None,
+    margin_customer: float = None,
+    margin_dealer: float = None,
+) -> float:
     """
     Selling price = Cost Price + margin
     If margin_percent is provided: Cost * (1 + margin_percent / 100)
@@ -25,9 +31,13 @@ def calculate_selling_price(cost_price: float, buyer_type: str = "Customer", mar
     if margin_percent is not None:
         margin = Decimal(str(margin_percent)) / Decimal("100")
     else:
-        settings = config.load_settings()
-        margin_cust = Decimal(str(settings.get("margin_customer", config.MARGIN_CUSTOMER)))
-        margin_deal = Decimal(str(settings.get("margin_dealer", config.MARGIN_DEALER)))
+        if margin_customer is None or margin_dealer is None:
+            settings = config.load_settings()
+            margin_cust = Decimal(str(settings.get("margin_customer", config.MARGIN_CUSTOMER)))
+            margin_deal = Decimal(str(settings.get("margin_dealer", config.MARGIN_DEALER)))
+        else:
+            margin_cust = Decimal(str(margin_customer))
+            margin_deal = Decimal(str(margin_dealer))
         margin = margin_deal if buyer_type.strip().lower() == "dealer" else margin_cust
 
     selling_price = cost + (cost * margin)
