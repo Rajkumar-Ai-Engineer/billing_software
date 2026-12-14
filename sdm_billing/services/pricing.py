@@ -38,7 +38,8 @@ def calculate_selling_price(
         else:
             margin_cust = Decimal(str(margin_customer))
             margin_deal = Decimal(str(margin_dealer))
-        margin = margin_deal if buyer_type.strip().lower() == "dealer" else margin_cust
+        buyer_norm = (buyer_type or "Customer").strip().lower()
+        margin = margin_deal if buyer_norm == "dealer" else margin_cust
 
     selling_price = cost + (cost * margin)
     return float(round_cur(selling_price))

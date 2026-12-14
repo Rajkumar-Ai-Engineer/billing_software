@@ -99,6 +99,12 @@ def get_billing_products(
 
     products = query.order_by(Product.name.asc()).all()
 
+    effective_buyer_type = (
+        "Customer"
+        if bill_category in ("Service", "Vehicle Sales") or (not bill_category and category == "Service")
+        else ("Dealer" if (buyer_type or "").strip().lower() == "dealer" else "Customer")
+    )
+
     effective_margin = margin_percent
     if category == "Vehicle Sales" and effective_margin is None:
         effective_margin = 15.0
@@ -116,7 +122,7 @@ def get_billing_products(
             item_margin = None
         selling_price = calculate_selling_price(
             p.cost_price,
-            buyer_type,
+            effective_buyer_type,
             margin_percent=item_margin,
             margin_customer=margin_cust,
             margin_dealer=margin_deal,
@@ -148,7 +154,13 @@ def calculate_cart(payload: dict = Body(...)):
     Calculates line items and totals given cart products, buyer_type, and gst_mode.
     """
     items = payload.get("items", [])
-    buyer_type = payload.get("buyer_type", "Customer")
+    bill_category = payload.get("category") or payload.get("bill_category") or ""
+    raw_buyer_type = payload.get("buyer_type", "Customer")
+    buyer_type = (
+        "Customer"
+        if bill_category in ("Service", "Vehicle Sales")
+        else ("Dealer" if str(raw_buyer_type or "").strip().lower() == "dealer" else "Customer")
+    )
     gst_mode = payload.get("gst_mode", "With GST (Tax Invoice)")
     margin_percent = payload.get("margin_percent")
     if margin_percent is not None:
@@ -168,7 +180,7 @@ def calculate_cart(payload: dict = Body(...)):
         item_marg = margin_percent
         if item_cat == "Vehicle Sales" and item_marg is None:
             item_marg = 15.0
-        elif item_cat and item_cat != "Vehicle Sales" and margin_percent is not None:
+        elif (item_cat and item_cat != "Vehicle Sales") or (not item_cat and bill_category in ("Spare Parts", "Service")):
             item_marg = None
 
         calc = calculate_line_item(cost, qty, gst_pct, is_gst_bill, buyer_type, margin_percent=item_marg)
@@ -197,12 +209,16 @@ def save_invoice(invoice_data: InvoiceCreate, db: Session = Depends(get_db)):
 
     is_gst_bill = "with gst" in invoice_data.gst_mode.lower()
 
-    # Determine effective margin for Vehicle Sales
+    effective_buyer_type = (
+        "Customer"
+        if invoice_data.category in ("Service", "Vehicle Sales")
+        else ("Dealer" if (invoice_data.buyer_type or "").strip().lower() == "dealer" else "Customer")
+    )
+
+    # Determine effective margin only for Vehicle Sales
     item_margin = None
     if invoice_data.category == "Vehicle Sales":
         item_margin = invoice_data.margin_percent if invoice_data.margin_percent is not None else 15.0
-    elif invoice_data.margin_percent is not None:
-        item_margin = invoice_data.margin_percent
 
     # Begin transaction
     try:
@@ -268,7 +284,7 @@ def save_invoice(invoice_data: InvoiceCreate, db: Session = Depends(get_db)):
                 item.qty,
                 product.gst_percent,
                 is_gst_bill,
-                invoice_data.buyer_type,
+                effective_buyer_type,
                 margin_percent=current_margin
             )
 
@@ -307,7 +323,7 @@ def save_invoice(invoice_data: InvoiceCreate, db: Session = Depends(get_db)):
             date=today,
             time=now_time,
             category=invoice_data.category,
-            buyer_type=invoice_data.buyer_type,
+            buyer_type=effective_buyer_type,
             gst_mode=invoice_data.gst_mode,
             customer_name=invoice_data.customer_name.strip(),
             mobile=invoice_data.mobile.strip(),
@@ -426,13 +442,22 @@ def print_estimate_view(request: Request, payload: dict = Body(...)):
 
     totals = payload.get("totals", {})
 
+    raw_mobile = str(payload.get("mobile", "") or "").strip()
+    compact_mobile = "".join(filter(str.isdigit, raw_mobile))
+    if len(compact_mobile) == 10:
+        formatted_mobile = f"+91{compact_mobile}"
+    elif len(compact_mobile) == 12 and compact_mobile.startswith("91"):
+        formatted_mobile = f"+{compact_mobile}"
+    else:
+        formatted_mobile = raw_mobile
+
     dummy_invoice = {
         "invoice_no": doc_no,
         "date": date.today().strftime("%Y-%m-%d"),
         "time": datetime.now().strftime("%I:%M %p"),
         "category": category,
         "customer_name": payload.get("customer_name", "Customer"),
-        "mobile": payload.get("mobile", ""),
+        "mobile": formatted_mobile,
         "address": payload.get("address", ""),
         "gstin": payload.get("gstin", ""),
         "base_total": float(totals.get("base_total", 0.0)),

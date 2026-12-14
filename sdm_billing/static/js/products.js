@@ -531,14 +531,17 @@ function triggerInvoiceExport() {
 }
 
 // Label Printing
-function openProductPrintModal(partNo, name, costPrice) {
+function openProductPrintModal(partNo, name, costPrice, sellingCustomer) {
+    const customerPrice = (sellingCustomer !== undefined && sellingCustomer !== null && !isNaN(parseFloat(sellingCustomer)))
+        ? parseFloat(sellingCustomer)
+        : costPrice * 1.80;
     openUniversalLabelModal({
         type: "product",
         part_no: partNo,
         name: name,
         product_name: name,
         cost_price: costPrice,
-        price: costPrice * 1.80, // Customer price
+        price: customerPrice, // Customer selling price
         show_price: false
     });
 }
@@ -555,12 +558,17 @@ function printBulkProductLabels() {
         const row = document.getElementById("row-" + partNo);
         let name = partNo;
         let costPrice = 0;
+        let customerPrice = null;
         if (row) {
             const cells = row.querySelectorAll("td");
             if (cells.length > 2) name = cells[2].innerText.trim();
             if (cells.length > 4) {
                 const costText = cells[4].innerText.replace(/[^0-9.]/g, '');
                 costPrice = parseFloat(costText) || 0;
+            }
+            if (row.dataset.sellingCustomer) {
+                const parsed = parseFloat(row.dataset.sellingCustomer);
+                if (!isNaN(parsed)) customerPrice = parsed;
             }
         }
         items.push({
@@ -569,7 +577,7 @@ function printBulkProductLabels() {
             name: name,
             product_name: name,
             cost_price: costPrice,
-            price: costPrice * 1.80,
+            price: customerPrice !== null ? customerPrice : costPrice * 1.80,
             show_price: false
         });
     });

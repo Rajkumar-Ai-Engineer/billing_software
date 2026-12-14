@@ -83,7 +83,7 @@ def generate_battery_serial(payload: BatteryCreate, db: Session = Depends(get_db
     )
     db.add(battery)
 
-    # 2. Optionally link / create in Product table with stock 1
+    # 2. Optionally register serial in Product catalog with 0 stock (stock must be added separately via Stock In / Purchase)
     if payload.create_product:
         existing_prod = db.query(Product).filter(Product.part_no == serial).first()
         if not existing_prod:
@@ -95,7 +95,7 @@ def generate_battery_serial(payload: BatteryCreate, db: Session = Depends(get_db
                 cost_price=15000.0,
                 gst_percent=18.0,
                 category="Spare Parts",
-                stock_qty=1
+                stock_qty=0
             )
             db.add(new_prod)
 

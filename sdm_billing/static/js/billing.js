@@ -12,17 +12,35 @@ document.addEventListener("DOMContentLoaded", () => {
     if (window.BILL_CATEGORY === "Spare Parts") {
         activeBillingCategory = "Spare Parts";
     }
+    resetBuyerTypeToCustomer();
+    const mobileInput = document.getElementById("cust-mobile");
+    if (mobileInput) {
+        updateMobileFormattedPreview(mobileInput.value);
+    }
     loadProducts();
 });
+
+function resetBuyerTypeToCustomer() {
+    isBuyerTypeLocked = false;
+    lockedBuyerType = "Customer";
+    const customerRadio = document.querySelector('input[type="radio"][name="buyer_type"][value="Customer"]');
+    if (customerRadio) {
+        customerRadio.checked = true;
+    }
+    const radios = document.querySelectorAll('input[type="radio"][name="buyer_type"]');
+    radios.forEach(r => r.disabled = false);
+    const lockHint = document.getElementById("buyer-type-lock-hint");
+    if (lockHint) lockHint.style.display = "none";
+}
 
 function getVehicleMarginPercent() {
     if (!window.IS_VEHICLE_PAGE) return null;
     const marginInput = document.getElementById("vehicle-profit-margin");
-    if (!marginInput) return 0.0;
+    if (!marginInput) return null;
     const raw = marginInput.value.trim();
-    if (raw === "") return 0.0;
+    if (raw === "") return null;
     const val = parseFloat(raw);
-    return isNaN(val) ? 0.0 : val;
+    return isNaN(val) ? null : val;
 }
 
 let vehicleMarginDebounceTimer = null;
@@ -90,7 +108,10 @@ function getCategoryBadgeHtml(cat) {
     return cat ? `<span class="badge-cat">${cat}</span>` : "";
 }
 
+let latestProductsRequestId = 0;
+
 async function loadProducts(vehicleTypeFilter = null) {
+    const requestId = ++latestProductsRequestId;
     const buyerType = getSelectedBuyerType();
     const billCat = window.BILL_CATEGORY || "Spare Parts";
 
@@ -108,6 +129,9 @@ async function loadProducts(vehicleTypeFilter = null) {
     try {
         const res = await fetch(url);
         let products = await res.json();
+        if (requestId !== latestProductsRequestId) {
+            return;
+        }
 
         // Enforce section filtering rules on client:
         // 1. Spare Bill: no Service, no Vehicle Sales (only Spare Parts)
@@ -480,6 +504,7 @@ async function recalculateCart() {
     const marginPercent = getVehicleMarginPercent();
 
     const payload = {
+        category: window.BILL_CATEGORY || "Spare Parts",
         items: cartItems,
         buyer_type: buyerType,
         gst_mode: gstMode
@@ -547,9 +572,97 @@ function renderCartRows(items) {
     tbody.appendChild(fragment);
 }
 
+function extractTenDigitMobile(raw) {
+    const digits = String(raw || "").replace(/\D/g, "");
+    if (digits.length === 12 && digits.startsWith("91")) {
+        return digits.slice(2);
+    }
+    if (digits.length === 11 && digits.startsWith("0")) {
+        return digits.slice(1);
+    }
+    return digits.slice(0, 10);
+}
+
+function formatIndianMobile(tenDigits) {
+    return `+91${tenDigits}`;
+}
+
+function getWhatsAppPhone(mobileValue) {
+    const digits = String(mobileValue || "").replace(/\D/g, "");
+    if (digits.length === 12 && digits.startsWith("91")) {
+        return digits;
+    }
+    if (digits.length === 10) {
+        return `91${digits}`;
+    }
+    return "";
+}
+
+function updateMobileFormattedPreview(rawValue) {
+    const hint = document.getElementById("cust-mobile-formatted");
+    if (!hint) return;
+    const digits = String(rawValue || "").replace(/\D/g, "");
+    if (digits.length === 10) {
+        hint.innerHTML = `Formatted: <span class="mobile-formatted-preview">${escapeHtml(formatIndianMobile(digits))}</span>`;
+    } else if (digits.length > 0) {
+        hint.textContent = `Enter 10 digits (${digits.length}/10) — will format as +91XXXXXXXXXX`;
+    } else {
+        hint.textContent = "Enter 10 digits (auto-formatted as +91XXXXXXXXXX)";
+    }
+}
+
+function setMobileErrorState(input, isInvalid) {
+    if (!input) return;
+    input.classList.toggle("user-invalid-fallback", isInvalid);
+    input.setAttribute("aria-invalid", isInvalid ? "true" : "false");
+    const errorId = input.dataset ? input.dataset.error : "";
+    if (errorId) {
+        const ids = (input.getAttribute("aria-describedby") || "")
+            .split(/\s+/)
+            .filter(id => id && id !== errorId);
+        if (isInvalid) ids.push(errorId);
+        if (ids.length) input.setAttribute("aria-describedby", ids.join(" "));
+        else input.removeAttribute("aria-describedby");
+    }
+}
+
+function onMobileInput(input) {
+    if (!input) return;
+    const digits = String(input.value || "").replace(/\D/g, "").slice(0, 10);
+    if (input.value !== digits) {
+        input.value = digits;
+    }
+    updateMobileFormattedPreview(digits);
+    // Clear error state while editing or once 10 digits are entered
+    if (digits.length === 10 || input.classList.contains("user-invalid-fallback")) {
+        setMobileErrorState(input, false);
+    }
+}
+
+function onMobilePaste(evt, input) {
+    if (!input || !evt || !evt.clipboardData) return;
+    const pasted = evt.clipboardData.getData("text");
+    if (!pasted) return;
+    evt.preventDefault();
+    const digits = extractTenDigitMobile(pasted);
+    input.value = digits;
+    onMobileInput(input);
+}
+
+function onMobileBlur(input) {
+    if (!input) return;
+    const digits = String(input.value || "").replace(/\D/g, "");
+    if (digits.length > 0 && digits.length !== 10) {
+        setMobileErrorState(input, true);
+    } else if (digits.length === 10) {
+        setMobileErrorState(input, false);
+    }
+}
+
 function validateCustomerInputs() {
     const name = document.getElementById("cust-name").value.trim();
-    const mobile = document.getElementById("cust-mobile").value.trim();
+    const mobileInput = document.getElementById("cust-mobile");
+    const mobile = mobileInput ? mobileInput.value.trim() : "";
     const gstin = document.getElementById("cust-gstin").value.trim().toUpperCase();
 
     if (!name) {
@@ -558,12 +671,13 @@ function validateCustomerInputs() {
         return null;
     }
 
-    const cleanMobile = mobile.replace(/\D/g, "");
-    if (cleanMobile.length < 10) {
-        showToast("Mobile number must be at least 10 digits", "error");
-        document.getElementById("cust-mobile").focus();
+    if (!/^\d{10}$/.test(mobile)) {
+        setMobileErrorState(mobileInput, true);
+        showToast("Please enter a valid 10-digit mobile number", "error");
+        if (mobileInput) mobileInput.focus();
         return null;
     }
+    setMobileErrorState(mobileInput, false);
 
     if (gstin && gstin.length !== 15) {
         showToast("GSTIN must be 15 characters if provided", "warning");
@@ -607,7 +721,7 @@ function validateCustomerInputs() {
 
     return {
         customer_name: name,
-        mobile: cleanMobile.slice(-10),
+        mobile: formatIndianMobile(mobile),
         address: document.getElementById("cust-address").value.trim(),
         gstin: gstin
     };
@@ -668,15 +782,20 @@ async function submitBillingInvoice(mode) {
         const data = await res.json();
         if (res.ok && data.success) {
             if (mode === "whatsapp") {
-                showToast("Bill saved! Opening WhatsApp...", "success");
-                const msg = `Hello ${data.customer_name},\nThank you for shopping at Sri Dhanam Motors!\nInvoice No: ${data.invoice_no}\nGrand Total: ₹ ${data.grand_total.toFixed(2)}\nVisit us again!`;
-                const waUrl = `https://wa.me/91${data.mobile}?text=${encodeURIComponent(msg)}`;
-                window.open(waUrl, "_blank");
+                const waPhone = getWhatsAppPhone(data.mobile || cust.mobile);
+                if (!waPhone) {
+                    showToast("Bill saved, but mobile number is invalid for WhatsApp.", "warning");
+                } else {
+                    showToast("Bill saved! Opening WhatsApp...", "success");
+                    const msg = `Hello ${data.customer_name},\nThank you for shopping at Sri Dhanam Motors!\nInvoice No: ${data.invoice_no}\nGrand Total: ₹ ${data.grand_total.toFixed(2)}\nVisit us again!`;
+                    const waUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
+                    window.open(waUrl, "_blank");
+                }
             } else {
                 showToast(`Invoice ${data.invoice_no} saved! Opening print dialog...`, "success");
                 printUrlSilently(`/invoice/${encodeURIComponent(data.invoice_no)}/print`);
             }
-            resetForm();
+            resetForm(false);
             refreshNextInvoiceNo();
             loadProducts();
         } else {
@@ -716,7 +835,8 @@ async function printEstimate() {
     }
 
     const name = document.getElementById("cust-name").value.trim() || "Customer";
-    const mobile = document.getElementById("cust-mobile").value.trim();
+    const rawMobile = document.getElementById("cust-mobile").value.trim();
+    const mobile = /^\d{10}$/.test(rawMobile) ? formatIndianMobile(rawMobile) : rawMobile;
     const address = document.getElementById("cust-address").value.trim();
     const gstin = document.getElementById("cust-gstin").value.trim();
 
@@ -750,9 +870,14 @@ async function printEstimate() {
     }
 }
 
-function resetForm() {
+function resetForm(reloadCatalog = true) {
     document.getElementById("cust-name").value = "";
-    document.getElementById("cust-mobile").value = "";
+    const mobileInput = document.getElementById("cust-mobile");
+    if (mobileInput) {
+        mobileInput.value = "";
+        setMobileErrorState(mobileInput, false);
+        updateMobileFormattedPreview("");
+    }
     document.getElementById("cust-address").value = "";
     document.getElementById("cust-gstin").value = "";
     if (window.IS_VEHICLE_PAGE) {
@@ -761,6 +886,7 @@ function resetForm() {
             marginInput.value = "";
         }
     }
+    resetBuyerTypeToCustomer();
     clearCatalogSearch();
     activeFilterTab = "all";
     if (window.BILL_CATEGORY === "Spare Parts") {
@@ -779,6 +905,9 @@ function resetForm() {
         tabTicked.classList.remove("active");
     }
     clearCart();
+    if (reloadCatalog) {
+        loadProducts();
+    }
     showToast("Form reset", "info");
 }
 

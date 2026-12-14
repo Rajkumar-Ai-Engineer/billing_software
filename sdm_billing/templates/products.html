@@ -58,7 +58,7 @@
                 </thead>
                 <tbody id="products-tbody">
                     {% for p in products %}
-                    <tr data-part="{{ p.part_no }}" data-cat="{{ p.category }}" id="row-{{ p.part_no }}">
+                    <tr data-part="{{ p.part_no }}" data-cat="{{ p.category }}" data-selling-customer="{{ p.selling_customer }}" id="row-{{ p.part_no }}">
                         <td><input type="checkbox" class="prod-checkbox" value="{{ p.part_no }}"></td>
                         <td><strong>{{ p.part_no }}</strong></td>
                         <td class="editable-cell" onclick="enableInlineEdit(this, 'name', '{{ p.part_no }}')">{{ p.name }}</td>
@@ -72,7 +72,7 @@
                         <td>
                             <div class="action-btn-group">
                                 <button type="button" class="btn btn-xs btn-outline-primary" title="Adjust Stock" onclick="openStockAdjustModal('{{ p.part_no }}', '{{ p.name }}', {{ p.stock_qty }}, {{ p.cost_price }})">⚡ Stock</button>
-                                <button type="button" class="btn btn-xs btn-outline-success" title="Print Barcode Label" onclick="openProductPrintModal('{{ p.part_no }}', '{{ p.name }}', {{ p.cost_price }})">🏷️ Label</button>
+                                <button type="button" class="btn btn-xs btn-outline-success" title="Print Barcode Label" onclick="openProductPrintModal('{{ p.part_no }}', '{{ p.name }}', {{ p.cost_price }}, {{ p.selling_customer }})">🏷️ Label</button>
                                 <button type="button" class="btn btn-xs btn-outline-danger" title="Delete Product" onclick="confirmDeleteProduct('{{ p.part_no }}')">🗑️</button>
                                 <button type="button" class="btn btn-xs btn-primary btn-add-stock" title="Add to Store & Excel file" onclick="openQuickAddModal('{{ p.part_no }}', '{{ p.name }}', {{ p.stock_qty }})">➕ Add</button>
                                 <button type="button" class="btn btn-xs btn-reduce-stock" title="Reduce / Remove Stock from Store & Excel" onclick="openQuickReduceModal('{{ p.part_no }}', '{{ p.name }}', {{ p.stock_qty }})">➖ Reduce</button>

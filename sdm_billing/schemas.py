@@ -63,15 +63,19 @@ class InvoiceCreate(BaseModel):
     @field_validator("mobile")
     @classmethod
     def validate_mobile(cls, v: str) -> str:
-        digits = "".join(filter(str.isdigit, str(v)))
-        if len(digits) < 10:
-            raise ValueError("Mobile number must be at least 10 digits")
-        # Keep last 10 digits if longer (e.g. country code)
-        if len(digits) > 10 and digits.startswith("91") and len(digits) == 12:
-            return digits[2:]
-        if len(digits) == 10:
-            return digits
-        return digits[-10:]
+        raw = str(v or "").strip()
+        # Allow optional leading +91 or 91 country code, or plain 10-digit number
+        compact = re.sub(r"[\s\-()]+", "", raw)
+        if compact.startswith("+91"):
+            subscriber = compact[3:]
+        elif compact.startswith("91") and len(compact) == 12:
+            subscriber = compact[2:]
+        else:
+            subscriber = compact
+
+        if not subscriber.isdigit() or len(subscriber) != 10:
+            raise ValueError("Mobile number must be a valid 10-digit Indian mobile number")
+        return f"+91{subscriber}"
 
     @field_validator("gstin")
     @classmethod
@@ -92,7 +96,7 @@ class BatteryCreate(BaseModel):
     type: str = Field(..., min_length=1)  # LFP or Li-Ion
     voltage: float = Field(..., gt=0)
     ah: float = Field(..., gt=0)
-    create_product: bool = Field(True)
+    create_product: bool = Field(False)
 
 
 class StockAdjustmentIn(BaseModel):

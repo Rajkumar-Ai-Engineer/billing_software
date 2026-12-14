@@ -41,10 +41,10 @@
 
                 <div class="form-group">
                     <label class="checkbox-label">
-                        <input type="checkbox" id="battery-create-product" checked>
-                        <span>Create matching product row in inventory (Stock: 1)</span>
+                        <input type="checkbox" id="battery-create-product">
+                        <span>Register battery serial in Product catalog (Stock: 0 — add stock separately)</span>
                     </label>
-                    <small class="field-hint">Enables selling this specific battery serial on a Spare Bill</small>
+                    <small class="field-hint">Optional: creates a 0-stock product entry for tracking. Stock must be added via Product &amp; Stock or Purchases.</small>
                 </div>
 
                 <div class="form-group mt-3">
@@ -107,7 +107,7 @@
                             {% if b.sold %}
                             <span class="badge-sold">Sold</span>
                             {% else %}
-                            <span class="badge-available">In Stock</span>
+                            <span class="badge-available">Available</span>
                             {% endif %}
                         </td>
                         <td>

@@ -79,7 +79,7 @@ function prependBatteryRow(b) {
         <td>${b.voltage}V</td>
         <td>${b.ah}Ah</td>
         <td>${escapeHtml(b.created_at)}</td>
-        <td><span class="badge-available">In Stock</span></td>
+        <td><span class="badge-available">Available</span></td>
         <td>
             <button type="button" class="btn btn-sm btn-outline-primary" onclick="openBatteryPrintModal('${safeSerial}', '${safeType}', ${Number(b.voltage)}, ${Number(b.ah)})">🏷️ Print</button>
         </td>

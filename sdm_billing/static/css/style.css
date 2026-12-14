@@ -1060,4 +1060,65 @@ body {
     border: 1px solid #ddd6fe;
 }
 
+/* Mobile Number Input Group (+91 Prefix & Complete Display) */
+.mobile-input-group {
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+}
+
+.mobile-prefix {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 10px;
+    background: #f1f5f9;
+    border: 1px solid var(--border-color);
+    border-right: none;
+    border-radius: 6px 0 0 6px;
+    font-weight: 700;
+    font-size: 13px;
+    color: var(--brand-navy);
+    user-select: none;
+    white-space: nowrap;
+}
+
+.mobile-input-group .mobile-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    border-radius: 0 6px 6px 0;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.5px;
+    font-size: max(1rem, 13px);
+}
+
+.field-error-msg {
+    display: none;
+    color: #dc2626;
+    font-size: 11px;
+    font-weight: 600;
+    margin-top: 2px;
+}
+
+.mobile-input-group:has(input:is(:user-invalid, .user-invalid-fallback)) + .field-hint + .field-error-msg,
+input:is(:user-invalid, .user-invalid-fallback) + .field-error-msg {
+    display: block;
+}
+
+input:is(:user-invalid, .user-invalid-fallback) {
+    border-color: #dc2626;
+    background-color: #fef2f2;
+}
+
+input:user-valid {
+    border-color: #16a34a;
+}
+
+.mobile-formatted-preview {
+    font-weight: 600;
+    color: var(--brand-green);
+}
+
+
 
