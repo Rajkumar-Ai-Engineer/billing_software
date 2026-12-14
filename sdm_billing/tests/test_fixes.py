@@ -138,6 +138,90 @@ def test_products_page_and_spare_bill_customer_defaults(client):
     r_spare = client.get("/spare-bill")
     assert r_spare.status_code == 200
     assert 'value="Customer" checked autocomplete="off"' in r_spare.text
+    assert "/static/js/billing.js?v=2" in r_spare.text
+
+
+def test_spare_bill_dealer_calculate_save_and_print(client):
+    db = SessionLocal()
+    p_a1 = db.query(Product).filter(Product.part_no == "A1").first()
+    orig_a1 = p_a1.stock_qty
+    p_a1.stock_qty = 10
+    db.commit()
+    db.close()
+
+    # 1. Calculate Dealer cart for qty=2 -> 1400 * 2 = 2800, GST 18% = 504, Total = 3304
+    r_calc = client.post("/api/billing/calculate", json={
+        "category": "Spare Parts",
+        "buyer_type": "Dealer",
+        "gst_mode": "With GST (Tax Invoice)",
+        "items": [{
+            "part_no": "A1",
+            "product_name": "EV Motor Controller",
+            "cost_price": 1000.0,
+            "gst_percent": 18.0,
+            "category": "Spare Parts",
+            "qty": 2
+        }]
+    })
+    assert r_calc.status_code == 200
+    calc_data = r_calc.json()
+    assert calc_data["items"][0]["unit_price"] == 1400.0
+    assert calc_data["items"][0]["subtotal"] == 2800.0
+    assert calc_data["items"][0]["gst_amount"] == 504.0
+    assert calc_data["items"][0]["total"] == 3304.0
+    assert calc_data["totals"]["grand_total"] == 3304.0
+
+    # 2. Save Dealer invoice
+    r_save = client.post("/api/billing/save", json={
+        "category": "Spare Parts",
+        "buyer_type": "Dealer",
+        "gst_mode": "With GST (Tax Invoice)",
+        "customer_name": "Dealer Buyer",
+        "mobile": "9876543210",
+        "items": [{
+            "part_no": "A1",
+            "product_name": "EV Motor Controller",
+            "price": 1400.0,
+            "qty": 2,
+            "subtotal": 2800.0,
+            "gst_percent": 18.0,
+            "gst_amount": 504.0,
+            "total": 3304.0
+        }]
+    })
+    assert r_save.status_code == 200
+    saved = r_save.json()
+    assert saved["grand_total"] == 3304.0
+
+    inv_no = saved["invoice_no"]
+    db = SessionLocal()
+    inv = db.query(Invoice).filter(Invoice.invoice_no == inv_no).first()
+    assert inv is not None
+    assert inv.buyer_type == "Dealer"
+    assert inv.base_total == 2800.0
+    assert inv.gst_amount == 504.0
+    assert inv.grand_total == 3304.0
+    assert inv.items[0].price == 1400.0
+    assert inv.items[0].qty == 2
+    db.close()
+
+    # 3. Print invoice displays Dealer buyer_type and Dealer unit price
+    r_print = client.get(f"/invoice/{inv_no}/print")
+    assert r_print.status_code == 200
+    assert "Dealer" in r_print.text
+    assert "1,400.00" in r_print.text
+    assert "3,304.00" in r_print.text
+
+    # Cleanup
+    db = SessionLocal()
+    inv = db.query(Invoice).filter(Invoice.invoice_no == inv_no).first()
+    if inv:
+        db.delete(inv)
+    db.query(StockMovement).filter(StockMovement.ref == inv_no).delete()
+    p_a1 = db.query(Product).filter(Product.part_no == "A1").first()
+    p_a1.stock_qty = orig_a1
+    db.commit()
+    db.close()
 
 
 # =============================================================================

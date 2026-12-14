@@ -359,10 +359,13 @@ function onToggleTick(partNo, isChecked) {
         }
 
         if (!cartItems.some(i => i.part_no === partNo)) {
+            const activeBuyerType = getSelectedBuyerType();
             cartItems.push({
                 part_no: prod.part_no,
                 product_name: prod.name,
                 cost_price: prod.cost_price,
+                selling_price: prod.selling_price,
+                buyer_type: activeBuyerType,
                 gst_percent: prod.gst_percent,
                 category: prod.category || "",
                 vehicle_type: prod.vehicle_type || "",
@@ -434,7 +437,11 @@ function getSelectedBuyerType() {
 
 function onBuyerTypeChanged(newType) {
     if (isBuyerTypeLocked) return;
+    lockedBuyerType = newType || getSelectedBuyerType();
     loadProducts();
+    if (cartItems.length > 0) {
+        recalculateCart();
+    }
 }
 
 function onGstModeChanged() {
@@ -446,8 +453,10 @@ function onVehicleTypeFilter(vehicleType) {
 }
 
 function lockBuyerType() {
+    const selected = document.querySelector('input[name="buyer_type"]:checked');
+    const hidden = document.querySelector('input[name="buyer_type"]');
+    lockedBuyerType = selected ? selected.value : (hidden ? hidden.value : "Customer");
     isBuyerTypeLocked = true;
-    lockedBuyerType = getSelectedBuyerType();
 
     const radios = document.querySelectorAll('input[type="radio"][name="buyer_type"]');
     radios.forEach(r => r.disabled = true);
@@ -460,6 +469,10 @@ function unlockBuyerType() {
     isBuyerTypeLocked = false;
     const radios = document.querySelectorAll('input[type="radio"][name="buyer_type"]');
     radios.forEach(r => r.disabled = false);
+
+    const selected = document.querySelector('input[name="buyer_type"]:checked');
+    const hidden = document.querySelector('input[name="buyer_type"]');
+    lockedBuyerType = selected ? selected.value : (hidden ? hidden.value : "Customer");
 
     const lockHint = document.getElementById("buyer-type-lock-hint");
     if (lockHint) lockHint.style.display = "none";
@@ -482,8 +495,10 @@ function clearCart() {
 }
 
 let pendingCalcPromise = null;
+let latestCalcRequestId = 0;
 
 async function recalculateCart() {
+    const requestId = ++latestCalcRequestId;
     const tbody = document.getElementById("cart-tbody");
     const countBadge = document.getElementById("cart-item-count");
     countBadge.textContent = cartItems.length;
@@ -522,6 +537,9 @@ async function recalculateCart() {
             });
 
             const data = await res.json();
+            if (requestId !== latestCalcRequestId) {
+                return;
+            }
             renderCartRows(data.items);
 
             document.getElementById("tot-subtotal").textContent = formatINR(data.totals.base_total);
