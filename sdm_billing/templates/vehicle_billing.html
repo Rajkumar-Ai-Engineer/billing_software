@@ -14,7 +14,6 @@
 
     <!-- Customer & Billing Information Card -->
     <div class="card bill-form-card">
-        <input type="hidden" id="gst-mode" value="With GST (Tax Invoice)">
         <input type="hidden" name="buyer_type" value="Customer">
 
         <div class="form-grid-3">
@@ -40,6 +39,14 @@
                     <span style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: #64748b; font-weight: bold; pointer-events: none;">%</span>
                 </div>
                 <small class="field-hint">Enter profit % margin needed (Cost + %)</small>
+            </div>
+
+            <div class="form-group">
+                <label for="gst-mode">GST Mode</label>
+                <select id="gst-mode" class="input-ctrl" onchange="onGstModeChanged(this.value)">
+                    <option value="With GST (Tax Invoice)">With GST (Tax Invoice)</option>
+                    <option value="Without GST (Estimate / Cash)">Without GST (Estimate / Cash)</option>
+                </select>
             </div>
 
             <div class="form-group">

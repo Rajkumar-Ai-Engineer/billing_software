@@ -399,3 +399,115 @@ def test_battery_page_checkbox_unchecked_by_default(client):
     assert r.status_code == 200
     assert '<input type="checkbox" id="battery-create-product">' in r.text
     assert 'id="battery-create-product" checked' not in r.text
+
+
+# =============================================================================
+# GST Mode Selection across Spare, Service, and Vehicle Bills
+# =============================================================================
+
+@pytest.mark.parametrize(
+    "category,part_no,name,cost,gst_pct,margin_pct,gst_mode,exp_price,exp_gst,exp_total,exp_doc_title",
+    [
+        ("Spare Parts", "A1", "EV Motor Controller", 1000.0, 18.0, None, "With GST (Tax Invoice)", 1800.0, 324.0, 2124.0, "TAX INVOICE"),
+        ("Spare Parts", "A1", "EV Motor Controller", 1000.0, 18.0, None, "Without GST (Estimate / Cash)", 1800.0, 0.0, 1800.0, "ESTIMATE"),
+        ("Service", "S1", "General EV Service & Checkup", 500.0, 18.0, None, "With GST (Tax Invoice)", 900.0, 162.0, 1062.0, "TAX INVOICE"),
+        ("Service", "S1", "General EV Service & Checkup", 500.0, 18.0, None, "Without GST (Estimate / Cash)", 900.0, 0.0, 900.0, "ESTIMATE"),
+        ("Vehicle Sales", "ALFA-R1", "ALFA R1", 75000.0, 5.0, 15.0, "With GST (Tax Invoice)", 86250.0, 4312.50, 90562.50, "TAX INVOICE"),
+        ("Vehicle Sales", "ALFA-R1", "ALFA R1", 75000.0, 5.0, 15.0, "Without GST (Estimate / Cash)", 86250.0, 0.0, 86250.0, "ESTIMATE"),
+    ],
+)
+def test_gst_mode_calculate_save_and_print_across_all_bills(
+    client,
+    category,
+    part_no,
+    name,
+    cost,
+    gst_pct,
+    margin_pct,
+    gst_mode,
+    exp_price,
+    exp_gst,
+    exp_total,
+    exp_doc_title,
+):
+    db = SessionLocal()
+    prod = db.query(Product).filter(Product.part_no == part_no).first()
+    orig_stock = prod.stock_qty
+    prod.stock_qty = 10
+    db.commit()
+    db.close()
+
+    calc_payload = {
+        "category": category,
+        "buyer_type": "Customer",
+        "gst_mode": gst_mode,
+        "items": [{
+            "part_no": part_no,
+            "product_name": name,
+            "cost_price": cost,
+            "gst_percent": gst_pct,
+            "category": category,
+            "qty": 1,
+        }],
+    }
+    if margin_pct is not None:
+        calc_payload["margin_percent"] = margin_pct
+
+    r_calc = client.post("/api/billing/calculate", json=calc_payload)
+    assert r_calc.status_code == 200
+    calc_data = r_calc.json()
+    assert calc_data["items"][0]["unit_price"] == exp_price
+    assert calc_data["items"][0]["gst_amount"] == exp_gst
+    assert calc_data["totals"]["base_total"] == exp_price
+    assert calc_data["totals"]["gst_amount"] == exp_gst
+    assert calc_data["totals"]["grand_total"] == exp_total
+
+    save_payload = {
+        "category": category,
+        "buyer_type": "Customer",
+        "gst_mode": gst_mode,
+        "margin_percent": margin_pct,
+        "customer_name": "GST Mode Tester",
+        "mobile": "9876543210",
+        "address": "Harur",
+        "gstin": "",
+        "items": [{
+            "part_no": part_no,
+            "product_name": name,
+            "price": exp_price,
+            "qty": 1,
+            "subtotal": exp_price,
+            "gst_percent": gst_pct if "with gst" in gst_mode.lower() else 0.0,
+            "gst_amount": exp_gst,
+            "total": exp_total,
+        }],
+    }
+    r_save = client.post("/api/billing/save", json=save_payload)
+    assert r_save.status_code == 200
+    saved = r_save.json()
+    assert saved["grand_total"] == exp_total
+
+    inv_no = saved["invoice_no"]
+    db = SessionLocal()
+    inv = db.query(Invoice).filter(Invoice.invoice_no == inv_no).first()
+    assert inv is not None
+    assert inv.gst_mode == gst_mode
+    assert inv.base_total == exp_price
+    assert inv.gst_amount == exp_gst
+    assert inv.grand_total == exp_total
+    db.close()
+
+    r_print = client.get(f"/invoice/{inv_no}/print")
+    assert r_print.status_code == 200
+    assert exp_doc_title in r_print.text
+
+    # Cleanup
+    db = SessionLocal()
+    inv = db.query(Invoice).filter(Invoice.invoice_no == inv_no).first()
+    if inv:
+        db.delete(inv)
+    db.query(StockMovement).filter(StockMovement.ref == inv_no).delete()
+    prod = db.query(Product).filter(Product.part_no == part_no).first()
+    prod.stock_qty = orig_stock
+    db.commit()
+    db.close()

@@ -350,8 +350,9 @@ def test_vehicle_bill_page_ui(client):
     assert "Profit Margin (%)" in r.text
     assert 'id="vehicle-profit-margin"' in r.text
     assert "Pricing Level" not in r.text
-    assert '<select id="gst-mode"' not in r.text
-    assert 'id="gst-mode" value="With GST (Tax Invoice)"' in r.text
+    assert '<select id="gst-mode"' in r.text
+    assert "With GST (Tax Invoice)" in r.text
+    assert "Without GST (Estimate / Cash)" in r.text
     assert 'id="vehicle-type-select"' not in r.text
     assert "Vehicle Type" not in r.text
 
@@ -461,12 +462,13 @@ def test_vehicle_billing_save_with_margin(client):
 
 
 def test_service_bill_page_ui(client):
-    # Service Bill should NOT have Pricing Level or GST Mode dropdown
+    # Service Bill should NOT have Pricing Level, and should have GST Mode dropdown
     r_serv = client.get("/service-bill")
     assert r_serv.status_code == 200
     assert "Pricing Level" not in r_serv.text
-    assert '<select id="gst-mode"' not in r_serv.text
-    assert 'id="gst-mode" value="With GST (Tax Invoice)"' in r_serv.text
+    assert '<select id="gst-mode"' in r_serv.text
+    assert "With GST (Tax Invoice)" in r_serv.text
+    assert "Without GST (Estimate / Cash)" in r_serv.text
     assert 'name="buyer_type" value="Customer"' in r_serv.text
 
     # Spare Bill should still have Pricing Level and GST Mode
