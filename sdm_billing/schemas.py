@@ -101,7 +101,7 @@ class BatteryCreate(BaseModel):
 
 class StockAdjustmentIn(BaseModel):
     part_no: str = Field(..., min_length=1)
-    change: int = Field(...)  # Can be positive or negative
+    change: Optional[int] = Field(0)  # Optional (0 when updating price only)
     reason: Optional[str] = Field("Stock Adjustment")
     price: Optional[float] = Field(None, ge=0.0)
 

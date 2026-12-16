@@ -511,3 +511,64 @@ def test_gst_mode_calculate_save_and_print_across_all_bills(
     prod.stock_qty = orig_stock
     db.commit()
     db.close()
+
+
+# =============================================================================
+# Optional Stock Adjustment Quantity (Price-Only Update Support)
+# =============================================================================
+
+def test_stock_adjust_optional_change_for_price_update(client):
+    r_page = client.get("/products")
+    assert r_page.status_code == 200
+    assert 'id="adj-change" class="input-ctrl"' in r_page.text
+    assert 'id="adj-change" class="input-ctrl" required' not in r_page.text
+
+    db = SessionLocal()
+    prod = db.query(Product).filter(Product.part_no == "A1").first()
+    orig_stock = prod.stock_qty
+    orig_price = prod.cost_price
+    db.close()
+
+    try:
+        # 1. Price-only update with change omitted
+        r1 = client.post("/api/products/stock-adjust", json={
+            "part_no": "A1",
+            "price": 1150.0
+        })
+        assert r1.status_code == 200
+        d1 = r1.json()
+        assert d1["stock_qty"] == orig_stock
+        assert d1["cost_price"] == 1150.0
+
+        # 2. Price-only update with change = 0
+        r2 = client.post("/api/products/stock-adjust", json={
+            "part_no": "A1",
+            "change": 0,
+            "price": 1200.0
+        })
+        assert r2.status_code == 200
+        d2 = r2.json()
+        assert d2["stock_qty"] == orig_stock
+        assert d2["cost_price"] == 1200.0
+
+        # No 0-change StockMovement should be created
+        db = SessionLocal()
+        zero_movs = db.query(StockMovement).filter(
+            StockMovement.part_no == "A1",
+            StockMovement.change == 0
+        ).all()
+        assert len(zero_movs) == 0
+        db.close()
+
+        # 3. Empty adjustment with no price must return 400
+        r_bad = client.post("/api/products/stock-adjust", json={
+            "part_no": "A1",
+            "change": 0
+        })
+        assert r_bad.status_code == 400
+    finally:
+        client.post("/api/products/stock-adjust", json={
+            "part_no": "A1",
+            "change": 0,
+            "price": orig_price
+        })

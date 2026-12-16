@@ -378,19 +378,32 @@ function toggleStockAdjustSign(sign) {
 
 async function submitStockAdjust() {
     const partNo = document.getElementById("adj-part-no").value;
-    const change = parseInt(document.getElementById("adj-change").value);
+    const changeVal = document.getElementById("adj-change").value.trim();
+    const change = changeVal !== "" ? parseInt(changeVal, 10) : 0;
     const priceVal = document.getElementById("adj-price").value.trim();
     const price = priceVal !== "" ? parseFloat(priceVal) : null;
 
-    if (isNaN(change) || change === 0) {
-        showToast("Adjustment quantity must be non-zero", "warning");
+    if (changeVal !== "" && isNaN(change)) {
+        showToast("Please enter a valid adjustment quantity", "warning");
+        document.getElementById("adj-change").focus();
+        return;
+    }
+
+    if (priceVal !== "" && (isNaN(price) || price < 0)) {
+        showToast("Please enter a valid price", "warning");
+        document.getElementById("adj-price").focus();
+        return;
+    }
+
+    if (change === 0 && price === null) {
+        showToast("Please enter an adjustment quantity or a price to update", "warning");
         return;
     }
 
     const payload = {
         part_no: partNo,
         change: change,
-        reason: "Stock Adjustment"
+        reason: change !== 0 ? "Stock Adjustment" : "Price Update"
     };
     if (price !== null && !isNaN(price)) {
         payload.price = price;
@@ -404,7 +417,9 @@ async function submitStockAdjust() {
         });
         const data = await res.json();
         if (data.success) {
-            let msg = `Stock updated to ${data.stock_qty}!`;
+            let msg = change !== 0
+                ? `Stock updated to ${data.stock_qty}!`
+                : `Price updated!`;
             if (data.cost_price !== undefined) {
                 msg += ` (Price: ₹${data.cost_price.toFixed(2)})`;
             }

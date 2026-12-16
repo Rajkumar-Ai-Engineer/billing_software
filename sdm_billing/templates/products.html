@@ -160,13 +160,13 @@
                 </div>
                 <div class="form-row">
                     <div class="form-group flex-1">
-                        <label>Adjustment (+ or - Qty) <span class="req">*</span></label>
-                        <input type="number" id="adj-change" class="input-ctrl" required placeholder="e.g. +5 or -2">
+                        <label for="adj-change">Adjustment (+ or - Qty)</label>
+                        <input type="number" id="adj-change" class="input-ctrl" placeholder="e.g. +5 or -2 (optional)">
                         <div style="display: flex; gap: 6px; margin-top: 6px;">
                             <button type="button" class="btn btn-xs btn-outline-success" onclick="toggleStockAdjustSign('+')">➕ Add (+)</button>
                             <button type="button" class="btn btn-xs btn-outline-danger" onclick="toggleStockAdjustSign('-')">➖ Reduce (-)</button>
                         </div>
-                        <small class="field-hint">Use negative numbers or click 'Reduce (-)' to reduce stock</small>
+                        <small class="field-hint">Optional — leave blank to update price only</small>
                     </div>
                     <div class="form-group flex-1">
                         <label>Price (₹)</label>
@@ -369,5 +369,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/products.js"></script>
+<script src="/static/js/products.js?v=2"></script>
 {% endblock %}

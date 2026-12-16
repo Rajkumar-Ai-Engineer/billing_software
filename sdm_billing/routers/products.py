@@ -118,7 +118,7 @@ def quick_add_stock_api(payload: StockAdjustmentIn, db: Session = Depends(get_db
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found.")
 
-    if payload.change <= 0:
+    if not payload.change or payload.change <= 0:
         raise HTTPException(status_code=400, detail="Add quantity must be greater than zero.")
 
     prod.stock_qty += payload.change
@@ -154,7 +154,7 @@ def quick_reduce_stock_api(payload: StockAdjustmentIn, db: Session = Depends(get
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found.")
 
-    if payload.change <= 0:
+    if not payload.change or payload.change <= 0:
         raise HTTPException(status_code=400, detail="Reduce quantity must be greater than zero.")
 
     if prod.stock_qty - payload.change < 0:
@@ -243,7 +243,11 @@ def adjust_stock_api(payload: StockAdjustmentIn, db: Session = Depends(get_db)):
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found.")
 
-    new_stock = prod.stock_qty + payload.change
+    change_qty = int(payload.change or 0)
+    if change_qty == 0 and payload.price is None:
+        raise HTTPException(status_code=400, detail="Provide a non-zero adjustment quantity or a price to update.")
+
+    new_stock = prod.stock_qty + change_qty
     if new_stock < 0:
         raise HTTPException(status_code=400, detail="Stock cannot be reduced below zero.")
 
@@ -253,18 +257,19 @@ def adjust_stock_api(payload: StockAdjustmentIn, db: Session = Depends(get_db)):
     if payload.price is not None:
         prod.cost_price = float(payload.price)
 
-    reason_str = payload.reason.strip() if payload.reason else "Stock Adjustment"
-    if payload.price is not None:
-        reason_str += f" (Price: ₹{payload.price:.2f})"
+    if change_qty != 0:
+        reason_str = payload.reason.strip() if payload.reason else "Stock Adjustment"
+        if payload.price is not None:
+            reason_str += f" (Price: ₹{payload.price:.2f})"
 
-    movement = StockMovement(
-        part_no=prod.part_no,
-        change=payload.change,
-        reason=reason_str,
-        ref="MANUAL_ADJUSTMENT",
-        timestamp=datetime.now()
-    )
-    db.add(movement)
+        movement = StockMovement(
+            part_no=prod.part_no,
+            change=change_qty,
+            reason=reason_str,
+            ref="MANUAL_ADJUSTMENT",
+            timestamp=datetime.now()
+        )
+        db.add(movement)
     db.commit()
 
     # Synchronize to Excel and CSV files
