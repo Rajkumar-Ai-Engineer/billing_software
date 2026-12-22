@@ -50,13 +50,21 @@ else:
         pass
     DB_PATH = DATA_DIR / "sdm.db"
 
-# Shop Details
-SHOP_NAME = "SRI DHANAM MOTORS"
+# Shop Details (Form GST REG-06 Certificate, issued 22/12/2026)
+SHOP_NAME = "SRI DHANAM MOTORS EV"
+SHOP_LEGAL_NAME = "SUDHAKAR MUTHUKUMARAN"
+SHOP_TRADE_NAME = "SRI DHANAM MOTORS EV"
+SHOP_CONSTITUTION = "Proprietorship"
 SHOP_TAGLINE = "⚡ SALES, SERVICES & SPARES"
 VEHICLE_SUBTITLE = "AUTHORIZED JHEV MOTORS DEALER"
-SHOP_ADDRESS = "Near RTO Office Mobirippatti, Harur (Tk), Dharmapuri (Dt) - 636903"
+SHOP_ADDRESS = "66/1, Mobirippatti, Near RTO Office, Harur, Dharmapuri, Tamil Nadu - 636903"
+SHOP_STATE = "Tamil Nadu"
+SHOP_STATE_CODE = "33"
+SHOP_PIN = "636903"
 SHOP_PHONES = "+91 9344885449, +91 8428544972"
-SHOP_GSTIN = "Applied (A/F)"
+SHOP_GSTIN = "33HCBPM3547L1ZD"
+SHOP_GST_TYPE = "Regular"
+SHOP_GST_EFFECTIVE_DATE = "22/12/2026"
 WEBSITE_URL = "https://www.sridhanammotors.com"
 
 # Brand Colors

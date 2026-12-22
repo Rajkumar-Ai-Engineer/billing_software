@@ -91,14 +91,14 @@
                 </a>
             </div>
             <div class="header-details">
-                <h1 class="shop-title">SRI DHANAM MOTORS</h1>
-                <div class="shop-tagline">⚡ SALES, SERVICES & SPARES</div>
+                <h1 class="shop-title">{{ shop_name | default("SRI DHANAM MOTORS EV") }}</h1>
+                <div class="shop-tagline">{{ shop_tagline | default("⚡ SALES, SERVICES & SPARES") }}</div>
                 <div class="shop-meta">
-                    <span>📍 Near RTO Office Mobirippatti, Harur(Tk), Dharmapuri(Dt) - 636903</span>
+                    <span>📍 {{ shop_address | default("66/1, Mobirippatti, Near RTO Office, Harur, Dharmapuri, Tamil Nadu - 636903") }}</span>
                     <span class="sep">|</span>
-                    <span>📞 +91 9344885449, +91 8428544972</span>
+                    <span>📞 {{ shop_phones | default("+91 9344885449, +91 8428544972") }}</span>
                     <span class="sep">|</span>
-                    <span class="badge-gst">GSTIN: Applied (A/F)</span>
+                    <span class="badge-gst">GSTIN: {{ shop_gstin | default("33HCBPM3547L1ZD") }}</span>
                 </div>
             </div>
         </div>

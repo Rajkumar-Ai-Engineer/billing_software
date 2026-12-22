@@ -178,7 +178,7 @@
             <div class="info-col">
                 <p><strong>Pay Period:</strong> {{ salary.month_name }} {{ salary.year }}</p>
                 <p><strong>Slip Date:</strong> {{ current_date }}</p>
-                <p><strong>Shop Days:</strong> {{ salary.days_in_month }} Days</p>
+                <p><strong>Shop Days:</strong> {{ salary.divisor_days }} Days (Sundays Holiday)</p>
             </div>
         </div>
 
@@ -194,39 +194,50 @@
             <tbody>
                 <tr>
                     <td><strong>Base Monthly Salary</strong></td>
-                    <td class="text-center">{{ salary.days_in_month }} Days</td>
+                    <td class="text-center">{{ salary.divisor_days }} Days</td>
                     <td class="text-right">₹{{ "{:,.2f}".format(salary.monthly_salary) }}</td>
                 </tr>
                 <tr>
+                    <td>Daily Wage Rate (Base ÷ {{ salary.divisor_days }})</td>
+                    <td class="text-center">Per Day</td>
+                    <td class="text-right">₹{{ "%.2f"|format(salary.daily_wage) }}</td>
+                </tr>
+                <tr>
                     <td>Present Days (P)</td>
-                    <td class="text-center">{{ salary.present_days }}</td>
-                    <td class="text-right">-</td>
+                    <td class="text-center">{{ salary.present_days }} Days</td>
+                    <td class="text-right">₹{{ "{:,.2f}".format(salary.present_amount) }}</td>
                 </tr>
                 <tr>
                     <td>Total Absent / Leave Days</td>
-                    <td class="text-center">{{ salary.absent_days }}</td>
+                    <td class="text-center">{{ salary.absent_days }} Days</td>
                     <td class="text-right">-</td>
                 </tr>
                 <tr>
                     <td><strong>Paid Leave Benefit (1 Day Allowed)</strong></td>
                     <td class="text-center" style="color: #2E7D32; font-weight: 700;">+{{ salary.paid_leaves_used }} Day (Paid)</td>
-                    <td class="text-right" style="color: #2E7D32;">₹0.00 (No deduction)</td>
-                </tr>
-                <tr>
-                    <td>Excess Unpaid Leave Days (Deductible)</td>
-                    <td class="text-center" style="color: #dc2626; font-weight: 700;">{{ salary.deductible_leave_days }} Days</td>
-                    <td class="text-right" style="color: #dc2626;">
-                        {% if salary.deduction_amount > 0 %}
-                        -₹{{ "{:,.2f}".format(salary.deduction_amount) }}
+                    <td class="text-right" style="color: #2E7D32;">
+                        {% if salary.paid_leave_amount > 0 %}
+                        +₹{{ "{:,.2f}".format(salary.paid_leave_amount) }}
                         {% else %}
                         ₹0.00
                         {% endif %}
                     </td>
                 </tr>
                 <tr>
-                    <td>Daily Wage Rate</td>
-                    <td class="text-center">Per Day</td>
-                    <td class="text-right">₹{{ "%.2f"|format(salary.daily_wage) }}</td>
+                    <td>Excess Unpaid Leave Days (Not Payable)</td>
+                    <td class="text-center" style="color: #dc2626; font-weight: 700;">{{ salary.deductible_leave_days }} Days</td>
+                    <td class="text-right" style="color: #dc2626;">
+                        {% if salary.deduction_amount > 0 %}
+                        -₹{{ "{:,.2f}".format(salary.deduction_amount) }} (Unpaid)
+                        {% else %}
+                        ₹0.00
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <td><strong>Payable Days (Present + Paid Leave)</strong></td>
+                    <td class="text-center"><strong>{{ salary.payable_days }} / {{ salary.divisor_days }} Days</strong></td>
+                    <td class="text-right"><strong>₹{{ "{:,.2f}".format(salary.earned_salary) }}</strong></td>
                 </tr>
                 {% if salary.total_advances > 0 %}
                 <tr>
@@ -237,7 +248,7 @@
                 {% endif %}
                 <tr class="row-highlight">
                     <td><strong>NET PAYABLE SALARY</strong></td>
-                    <td class="text-center"><strong>PAID IN FULL</strong></td>
+                    <td class="text-center"><strong>{% if salary.is_full_month and salary.total_advances == 0 %}PAID IN FULL ({{ salary.payable_days }} Days){% else %}{{ salary.payable_days }} / {{ salary.divisor_days }} Days{% endif %}</strong></td>
                     <td class="text-right"><strong>₹{{ "{:,.2f}".format(salary.net_payable_salary) }}</strong></td>
                 </tr>
             </tbody>
@@ -245,7 +256,7 @@
 
         <!-- Policy Note -->
         <div class="policy-box">
-            <strong>💡 Shop Policy Note:</strong> Every worker is entitled to 1 paid leave per month without salary deduction. When a worker takes 2 days leave, 1 day salary is reduced (Total Leaves - 1). Status: <strong>{{ salary.rule_tag }}</strong>.
+            <strong>💡 Shop Policy Note:</strong> Calculated on <strong>{{ salary.divisor_days }} working days/month</strong> (Sundays holiday). Every worker is entitled to 1 paid leave per month without deduction. When a worker takes 2 days leave, 1 day salary is reduced (Total Leaves - 1). Payable salary is calculated on a daily basis: <code>(Present Days + Paid Leave) × (Base ÷ {{ salary.divisor_days }})</code>. Status: <strong>{{ salary.rule_tag }}</strong>.
         </div>
 
         <!-- Signatures -->
@@ -273,19 +284,22 @@
             let phone = "{{ worker.phone or '' }}".replace(/\D/g, '');
             if (phone.length === 10) phone = '91' + phone;
 
-            const text = `*SRI DHANAM MOTORS - SALARY SLIP*\n` +
+            const text = `*{{ shop_name }} - SALARY SLIP*\n` +
                 `------------------------------------\n` +
                 `👤 Worker: ${name}\n` +
                 `📅 Month: {{ salary.month_name }} {{ salary.year }}\n` +
-                `💼 Base Salary: ₹{{ "{:,.2f}".format(salary.monthly_salary) }}\n` +
+                `📆 Working Days: {{ salary.divisor_days }} Days (Sundays Holiday)\n` +
+                `💼 Base Salary: ₹{{ "{:,.2f}".format(salary.monthly_salary) }} (₹{{ "%.2f"|format(salary.daily_wage) }}/day)\n` +
                 `🟢 Present Days: {{ salary.present_days }}\n` +
                 `🔴 Leave Days: {{ salary.absent_days }}\n` +
                 `✨ Paid Leave Applied: {{ salary.paid_leaves_used }} Day\n` +
-                `📉 Leave Deductions: ₹{{ "{:,.2f}".format(salary.deduction_amount) }}\n` +
+                `✅ Payable Days: {{ salary.payable_days }} / {{ salary.divisor_days }}\n` +
+                `📉 Unpaid Leave Value: ₹{{ "{:,.2f}".format(salary.deduction_amount) }}\n` +
+                {% if salary.total_advances > 0 %}`💸 Advance Deducted: -₹{{ "{:,.2f}".format(salary.total_advances) }}\n` +{% endif %}
                 `------------------------------------\n` +
-                `💰 *NET SALARY: ₹{{ "{:,.2f}".format(salary.net_payable_salary) }}*\n` +
+                `💰 *NET PAYABLE SALARY: ₹{{ "{:,.2f}".format(salary.net_payable_salary) }}*\n` +
                 `------------------------------------\n` +
-                `Thank you for your service at Sri Dhanam Motors!`;
+                `Thank you for your service at {{ shop_name }}!`;
 
             const url = phone ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`;
             window.open(url, '_blank');

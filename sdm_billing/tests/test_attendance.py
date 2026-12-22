@@ -78,157 +78,227 @@ def test_daily_attendance_save_and_retrieve(db):
     assert reg_map[w2.id]["notes"] == "Medical leave"
 
 
-def test_salary_rule_a1_present_30_days_salary_is_same(db):
+def test_salary_rule_a1_present_26_days_salary_is_same(db):
     """
-    User Note Spec: 'A1 as Present in 30 Days but the Salary is Same OK'
-    0 Leaves => Full monthly salary.
+    26 working days (Sundays holiday), 0 leaves => Full monthly salary.
     """
-    worker = Worker(name="Test A1", monthly_salary=30000.0, role="Mechanic", active=True)
+    worker = Worker(name="Test A1", monthly_salary=26000.0, role="Mechanic", active=True)
     db.add(worker)
     db.commit()
     db.refresh(worker)
 
-    # Mark 30 days present in April (30 days month)
     year, month = 2026, 4
-    records = []
-    for day in range(1, 31):
-        records.append(Attendance(
-            worker_id=worker.id,
-            date=date(year, month, day),
-            day_name="Weekday",
-            status="P"
-        ))
+    records = [
+        Attendance(worker_id=worker.id, date=date(year, month, day), day_name="Weekday", status="P")
+        for day in range(1, 27)
+    ]
     db.add_all(records)
     db.commit()
 
     sal = calculate_worker_salary(worker, year, month, db)
-    assert sal["present_days"] == 30.0
+    assert sal["divisor_days"] == 26
+    assert sal["present_days"] == 26.0
     assert sal["absent_days"] == 0.0
+    assert sal["payable_days"] == 26.0
     assert sal["deductible_leave_days"] == 0.0
     assert sal["deduction_amount"] == 0.0
-    assert sal["net_payable_salary"] == 30000.0
+    assert sal["daily_wage"] == 1000.0
+    assert sal["net_payable_salary"] == 26000.0
     assert "Full Salary" in sal["rule_tag"]
 
 
-def test_salary_rule_a2_present_29_days_1_leave_salary_is_same(db):
+def test_salary_rule_a2_present_25_days_1_leave_salary_is_same(db):
     """
-    User Note Spec: 'in ther as oneday for worker an Pay with Leave
-    (ex: A2 as Present in 29 Days Salary is Same)'
-    1 Leave => Paid leave applied, 0 deduction => Full monthly salary.
+    25 present + 1 leave on 26 working days => 1 paid leave applied, 26 payable => Full monthly salary.
     """
-    worker = Worker(name="Test A2", monthly_salary=30000.0, role="Mechanic", active=True)
+    worker = Worker(name="Test A2", monthly_salary=26000.0, role="Mechanic", active=True)
     db.add(worker)
     db.commit()
     db.refresh(worker)
 
-    # Mark 29 days present, 1 day absent in April
     year, month = 2026, 4
-    records = []
-    for day in range(1, 30):
-        records.append(Attendance(
-            worker_id=worker.id,
-            date=date(year, month, day),
-            day_name="Weekday",
-            status="P"
-        ))
-    records.append(Attendance(
-        worker_id=worker.id,
-        date=date(year, month, 30),
-        day_name="Weekday",
-        status="A"
-    ))
+    records = [
+        Attendance(worker_id=worker.id, date=date(year, month, day), day_name="Weekday", status="P")
+        for day in range(1, 26)
+    ]
+    records.append(Attendance(worker_id=worker.id, date=date(year, month, 26), day_name="Weekday", status="A"))
     db.add_all(records)
     db.commit()
 
     sal = calculate_worker_salary(worker, year, month, db)
-    assert sal["present_days"] == 29.0
+    assert sal["divisor_days"] == 26
+    assert sal["present_days"] == 25.0
     assert sal["absent_days"] == 1.0
     assert sal["paid_leaves_used"] == 1.0
+    assert sal["payable_days"] == 26.0
     assert sal["deductible_leave_days"] == 0.0
     assert sal["deduction_amount"] == 0.0
-    assert sal["net_payable_salary"] == 30000.0
+    assert sal["net_payable_salary"] == 26000.0
     assert "1 Paid Leave Applied" in sal["rule_tag"]
 
 
 def test_salary_rule_2_days_leave_reduces_1_day_salary(db):
     """
-    User Note Spec: 'when the worker as take 2 Days Leave it will be Reduce 1 Day Salary OK'
-    2 Leaves => 1 day paid leave, 1 day deducted => Salary reduced by 1 day wage!
+    24 present + 2 leaves on 26 working days => 1 paid leave, 1 unpaid => 25 payable days.
     """
-    worker = Worker(name="Test A3", monthly_salary=30000.0, role="Mechanic", active=True)
+    worker = Worker(name="Test A3", monthly_salary=26000.0, role="Mechanic", active=True)
     db.add(worker)
     db.commit()
     db.refresh(worker)
 
-    # 30 days in April => Daily rate = 30000 / 30 = 1000.0
     year, month = 2026, 4
-    records = []
-    for day in range(1, 29):
-        records.append(Attendance(
-            worker_id=worker.id,
-            date=date(year, month, day),
-            day_name="Weekday",
-            status="P"
-        ))
-    # 2 days absent
-    records.append(Attendance(worker_id=worker.id, date=date(year, month, 29), day_name="Weekday", status="A"))
-    records.append(Attendance(worker_id=worker.id, date=date(year, month, 30), day_name="Weekday", status="A"))
+    records = [
+        Attendance(worker_id=worker.id, date=date(year, month, day), day_name="Weekday", status="P")
+        for day in range(1, 25)
+    ]
+    records.append(Attendance(worker_id=worker.id, date=date(year, month, 25), day_name="Weekday", status="A"))
+    records.append(Attendance(worker_id=worker.id, date=date(year, month, 26), day_name="Weekday", status="A"))
     db.add_all(records)
     db.commit()
 
     sal = calculate_worker_salary(worker, year, month, db)
-    assert sal["present_days"] == 28.0
+    assert sal["divisor_days"] == 26
+    assert sal["present_days"] == 24.0
     assert sal["absent_days"] == 2.0
     assert sal["paid_leaves_used"] == 1.0
     assert sal["deductible_leave_days"] == 1.0
+    assert sal["payable_days"] == 25.0
     assert sal["daily_wage"] == 1000.0
     assert sal["deduction_amount"] == 1000.0
-    # Net salary reduced by exactly 1 day salary (30000 - 1000 = 29000)
-    assert sal["net_payable_salary"] == 29000.0
+    assert sal["net_payable_salary"] == 25000.0
     assert "1 Day Reduced" in sal["rule_tag"]
 
 
 def test_salary_rule_3_days_leave_reduces_2_days_salary(db):
     """
-    3 Leaves => 1 day paid leave, 2 days deducted.
+    23 present + 3 leaves on 26 working days => 1 paid leave, 2 deducted => 24 payable days.
     """
-    worker = Worker(name="Test A4", monthly_salary=30000.0, role="Mechanic", active=True)
+    worker = Worker(name="Test A4", monthly_salary=26000.0, role="Mechanic", active=True)
     db.add(worker)
     db.commit()
     db.refresh(worker)
 
     year, month = 2026, 4
-    records = []
-    for day in range(1, 28):
-        records.append(Attendance(worker_id=worker.id, date=date(year, month, day), day_name="Weekday", status="P"))
-    # 3 days absent
-    for day in [28, 29, 30]:
+    records = [
+        Attendance(worker_id=worker.id, date=date(year, month, day), day_name="Weekday", status="P")
+        for day in range(1, 24)
+    ]
+    for day in [24, 25, 26]:
         records.append(Attendance(worker_id=worker.id, date=date(year, month, day), day_name="Weekday", status="A"))
     db.add_all(records)
     db.commit()
 
     sal = calculate_worker_salary(worker, year, month, db)
+    assert sal["divisor_days"] == 26
     assert sal["absent_days"] == 3.0
     assert sal["deductible_leave_days"] == 2.0
+    assert sal["payable_days"] == 24.0
     assert sal["daily_wage"] == 1000.0
     assert sal["deduction_amount"] == 2000.0
-    assert sal["net_payable_salary"] == 28000.0
+    assert sal["net_payable_salary"] == 24000.0
 
 
-def test_advance_deduction(db):
-    worker = Worker(name="Test Advance", monthly_salary=20000.0, role="Helper", active=True)
+def test_salary_daily_payable_partial_month(db):
+    """
+    Partial month (e.g. 10 present days out of 26 working days on ₹10,000/mo):
+    Payable on everyday basis: 10 / 26 * 10000 = ₹3,846.15 (NOT full ₹10,000!).
+    """
+    worker = Worker(name="Test Partial", monthly_salary=10000.0, role="Battery Specialist", active=True)
     db.add(worker)
     db.commit()
     db.refresh(worker)
 
-    # 1 advance of 2000 in April
+    year, month = 2026, 12
+    records = [
+        Attendance(worker_id=worker.id, date=date(year, month, day), day_name="Weekday", status="P")
+        for day in range(1, 11)
+    ]
+    db.add_all(records)
+    db.commit()
+
+    sal = calculate_worker_salary(worker, year, month, db)
+    assert sal["divisor_days"] == 26
+    assert sal["daily_wage"] == 384.62
+    assert sal["present_days"] == 10.0
+    assert sal["absent_days"] == 0.0
+    assert sal["paid_leaves_used"] == 0.0
+    assert sal["payable_days"] == 10.0
+    assert sal["earned_salary"] == 3846.15
+    assert sal["net_payable_salary"] == 3846.15
+    assert sal["is_full_month"] is False
+
+
+def test_salary_daily_payable_zero_and_with_paid_leave(db):
+    worker = Worker(name="Test Daily Leave", monthly_salary=26000.0, role="Helper", active=True)
+    db.add(worker)
+    db.commit()
+    db.refresh(worker)
+
+    # 0 days marked => ₹0 payable
+    sal_zero = calculate_worker_salary(worker, 2026, 12, db)
+    assert sal_zero["payable_days"] == 0.0
+    assert sal_zero["net_payable_salary"] == 0.0
+
+    # 10 present + 2 absent => 10 + 1 paid leave = 11 payable days => ₹11,000
+    records = [
+        Attendance(worker_id=worker.id, date=date(2026, 12, day), day_name="Weekday", status="P")
+        for day in range(1, 11)
+    ]
+    records.append(Attendance(worker_id=worker.id, date=date(2026, 12, 11), day_name="Weekday", status="A"))
+    records.append(Attendance(worker_id=worker.id, date=date(2026, 12, 12), day_name="Weekday", status="A"))
+    db.add_all(records)
+    db.commit()
+
+    sal_partial_leave = calculate_worker_salary(worker, 2026, 12, db)
+    assert sal_partial_leave["present_days"] == 10.0
+    assert sal_partial_leave["absent_days"] == 2.0
+    assert sal_partial_leave["paid_leaves_used"] == 1.0
+    assert sal_partial_leave["deductible_leave_days"] == 1.0
+    assert sal_partial_leave["payable_days"] == 11.0
+    assert sal_partial_leave["net_payable_salary"] == 11000.0
+
+
+def test_advance_deduction(db):
+    worker = Worker(name="Test Advance", monthly_salary=26000.0, role="Helper", active=True)
+    db.add(worker)
+    db.commit()
+    db.refresh(worker)
+
+    # Mark 26 present days + 1 advance of 2000 in April
+    records = [
+        Attendance(worker_id=worker.id, date=date(2026, 4, day), day_name="Weekday", status="P")
+        for day in range(1, 27)
+    ]
+    db.add_all(records)
     adv = SalaryAdvance(worker_id=worker.id, date=date(2026, 4, 15), amount=2000.0, notes="Emergency")
     db.add(adv)
     db.commit()
 
     sal = calculate_worker_salary(worker, 2026, 4, db)
     assert sal["total_advances"] == 2000.0
-    assert sal["net_payable_salary"] == 18000.0
+    assert sal["net_payable_salary"] == 24000.0
+
+
+def test_pay_slip_renders_26_days_and_daily_payable(client, db):
+    worker = Worker(name="Test Slip", monthly_salary=10000.0, role="Battery Specialist", active=True)
+    db.add(worker)
+    db.commit()
+    db.refresh(worker)
+
+    records = [
+        Attendance(worker_id=worker.id, date=date(2026, 12, day), day_name="Weekday", status="P")
+        for day in range(1, 11)
+    ]
+    db.add_all(records)
+    db.commit()
+
+    res = client.get(f"/attendance/pay-slip/{worker.id}?year=2026&month=12")
+    assert res.status_code == 200
+    assert "26 Days" in res.text
+    assert "384.62" in res.text
+    assert "10.0 / 26 Days" in res.text
+    assert "3,846.15" in res.text
+    assert "PAID IN FULL" not in res.text
 
 
 def test_api_attendance_endpoints(client):

@@ -8,6 +8,7 @@ from models import Worker, Attendance, SalaryAdvance
 
 
 ALLOWED_PAID_LEAVES = 1.0  # 1 Paid Leave per month as per shop policy
+WORKING_DAYS_PER_MONTH = 26  # 26 working days per month (Sundays are holidays)
 
 
 def seed_default_workers(db: Session) -> List[Worker]:
@@ -116,7 +117,7 @@ def _compute_worker_salary(
 ) -> Dict[str, Any]:
     """Pure salary computation from pre-fetched attendance and advance records."""
     days_in_month = calendar.monthrange(year, month)[1]
-    divisor_days = 30 if standard_30_days else days_in_month
+    divisor_days = 30 if standard_30_days else WORKING_DAYS_PER_MONTH
 
     present_count = 0.0
     absent_count = 0.0
@@ -135,6 +136,7 @@ def _compute_worker_salary(
     total_marked_days = len(records)
 
     # Exact Paid Leave Formula: 1 day paid leave per month allowed without deduction.
+    # 2+ leaves reduce 1 day salary per extra leave day (deductible = absent - 1).
     if absent_count <= ALLOWED_PAID_LEAVES:
         paid_leaves_used = absent_count
         deductible_leave_days = 0.0
@@ -142,26 +144,42 @@ def _compute_worker_salary(
         paid_leaves_used = ALLOWED_PAID_LEAVES
         deductible_leave_days = absent_count - ALLOWED_PAID_LEAVES
 
+    # Every-day basis of payable days: (Present + Paid Leave), capped at monthly working days.
+    raw_payable_days = present_count + paid_leaves_used
+    payable_days = min(float(divisor_days), raw_payable_days)
+    is_full_month = payable_days >= divisor_days
+
     daily_wage = round(worker.monthly_salary / divisor_days, 2)
+    present_amount = round(worker.monthly_salary * (min(float(divisor_days), present_count) / divisor_days), 2)
+    paid_leave_amount = round(worker.monthly_salary * (paid_leaves_used / divisor_days), 2)
     deduction_amount = round(deductible_leave_days * daily_wage, 2)
     total_advances = round(sum(adv.amount for adv in advances), 2)
 
-    gross_salary = worker.monthly_salary
-    salary_after_leaves = max(0.0, round(gross_salary - deduction_amount, 2))
-    net_payable_salary = max(0.0, round(salary_after_leaves - total_advances, 2))
+    if is_full_month:
+        earned_salary = round(float(worker.monthly_salary), 2)
+    else:
+        earned_salary = round(float(worker.monthly_salary) * (payable_days / divisor_days), 2)
 
-    if absent_count == 0:
-        rule_tag = "Full Salary (0 Leaves)"
+    net_payable_salary = max(0.0, round(earned_salary - total_advances, 2))
+
+    if is_full_month and absent_count == 0:
+        rule_tag = f"Full Salary ({divisor_days} Days, 0 Leaves)"
         status_color = "success"
-    elif absent_count <= 1:
+    elif is_full_month and absent_count <= ALLOWED_PAID_LEAVES:
         rule_tag = "Full Salary (1 Paid Leave Applied)"
         status_color = "info"
     elif absent_count == 2:
-        rule_tag = "1 Day Reduced (2 Leaves)"
+        rule_tag = f"1 Day Reduced (2 Leaves) • {payable_days:g}/{divisor_days} Days Payable"
         status_color = "warning"
-    else:
-        rule_tag = f"{int(deductible_leave_days)} Days Reduced ({int(absent_count)} Leaves)"
+    elif absent_count > 2:
+        rule_tag = f"{deductible_leave_days:g} Days Reduced ({absent_count:g} Leaves) • {payable_days:g}/{divisor_days} Days Payable"
         status_color = "danger"
+    elif absent_count == 0:
+        rule_tag = f"Daily Basis ({payable_days:g}/{divisor_days} Days Present)"
+        status_color = "info"
+    else:
+        rule_tag = f"Daily Basis ({payable_days:g}/{divisor_days} Days, {paid_leaves_used:g} Paid Leave Applied)"
+        status_color = "info"
 
     return {
         "worker_id": worker.id,
@@ -173,6 +191,7 @@ def _compute_worker_salary(
         "month": month,
         "month_name": calendar.month_name[month],
         "days_in_month": days_in_month,
+        "working_days": divisor_days,
         "divisor_days": divisor_days,
         "total_marked_days": total_marked_days,
         "present_days": present_count,
@@ -181,7 +200,12 @@ def _compute_worker_salary(
         "allowed_paid_leaves": ALLOWED_PAID_LEAVES,
         "paid_leaves_used": paid_leaves_used,
         "deductible_leave_days": deductible_leave_days,
+        "payable_days": payable_days,
+        "is_full_month": is_full_month,
         "daily_wage": daily_wage,
+        "present_amount": present_amount,
+        "paid_leave_amount": paid_leave_amount,
+        "earned_salary": earned_salary,
         "deduction_amount": deduction_amount,
         "total_advances": total_advances,
         "net_payable_salary": net_payable_salary,
@@ -199,10 +223,14 @@ def calculate_worker_salary(
 ) -> Dict[str, Any]:
     """
     Calculates overall monthly salary for a worker based on the shop attendance policy:
-    1. Base pay with 1 day paid leave allowed per month:
-       - Present in 30 days (0 leave): Salary is full (same).
-       - Present in 29 days (1 leave): Salary is full (same - 1 day paid leave).
-    2. 2+ days leave reduces 1 day salary per extra leave day:
+    1. 26 working days per month (Sundays are holidays), daily basis payable:
+       - Daily Wage Rate = Monthly Salary / 26.
+       - Payable Days = Present Days + Paid Leave Used (capped at 26 days).
+       - Earned Salary = Monthly Salary × (Payable Days / 26).
+    2. 1 day paid leave allowed per month:
+       - Present 26 days (0 leave): Full monthly salary.
+       - Present 25 days (1 leave): Full monthly salary (1 day paid leave).
+    3. 2+ days leave reduces 1 day salary per extra leave day:
        - 2 days leave: 1 day salary reduced (deductible days = 2 - 1 = 1).
        - 3 days leave: 2 days salary reduced (deductible days = 3 - 1 = 2).
        - N days leave: (N - 1) days salary reduced.
@@ -284,11 +312,14 @@ def calculate_monthly_payroll(
         total_advances += sal["total_advances"]
         total_net_payout += sal["net_payable_salary"]
 
+    divisor_days = 30 if standard_30_days else WORKING_DAYS_PER_MONTH
     return {
         "year": year,
         "month": month,
         "month_name": calendar.month_name[month],
         "days_in_month": days_in_month,
+        "working_days": divisor_days,
+        "divisor_days": divisor_days,
         "workers_count": len(workers),
         "worker_salaries": worker_salaries,
         "total_gross_payroll": round(total_gross, 2),

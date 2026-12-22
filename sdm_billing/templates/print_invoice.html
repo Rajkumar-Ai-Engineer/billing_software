@@ -192,6 +192,7 @@
                 <h1 class="shop-name">{{ shop_name }}</h1>
                 <div class="shop-subtitle">{{ brand_subtitle }}</div>
                 <div class="shop-contact">
+                    {% if shop_legal_name %}<strong>Prop.:</strong> {{ shop_legal_name }} | {% endif %}<strong>State:</strong> {{ shop_state | default("Tamil Nadu") }} ({{ shop_state_code | default("33") }})<br>
                     {{ shop_address }}<br>
                     <strong>Ph:</strong> {{ shop_phones }} | <strong>GSTIN:</strong> {{ shop_gstin }}
                 </div>

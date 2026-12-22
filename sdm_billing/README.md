@@ -109,12 +109,20 @@ All primary shop details, margins, prefixes, and printer settings are centrally 
 
 ### Changing Shop Details (`config.py`)
 ```python
-SHOP_NAME = "SRI DHANAM MOTORS"
+SHOP_NAME = "SRI DHANAM MOTORS EV"
+SHOP_LEGAL_NAME = "SUDHAKAR MUTHUKUMARAN"
+SHOP_TRADE_NAME = "SRI DHANAM MOTORS EV"
+SHOP_CONSTITUTION = "Proprietorship"
 SHOP_TAGLINE = "⚡ SALES, SERVICES & SPARES"
 VEHICLE_SUBTITLE = "AUTHORIZED JHEV MOTORS DEALER"
-SHOP_ADDRESS = "Near RTO Office Mobirippatti, Harur (Tk), Dharmapuri (Dt) - 636903"
+SHOP_ADDRESS = "66/1, Mobirippatti, Near RTO Office, Harur, Dharmapuri, Tamil Nadu - 636903"
+SHOP_STATE = "Tamil Nadu"
+SHOP_STATE_CODE = "33"
+SHOP_PIN = "636903"
 SHOP_PHONES = "+91 9344885449, +91 8428544972"
-SHOP_GSTIN = "Applied (A/F)"
+SHOP_GSTIN = "33HCBPM3547L1ZD"
+SHOP_GST_TYPE = "Regular"
+SHOP_GST_EFFECTIVE_DATE = "22/12/2026"
 WEBSITE_URL = "https://www.sridhanammotors.com"
 ```
 
@@ -200,11 +208,13 @@ Instant 1-click printing directly to the Windows Spooler without opening a brows
   - Quick 1-click **"Mark All Present"** and **"Mark All Absent"** buttons.
   - Interactive AJAX saving with instant status toast confirmation.
 - **Shop Leave & Salary Policy:**
-  - **1 Paid Leave Allowed Per Month:** Every worker receives 1 day paid leave per month without salary deduction (`A1 present 30 days → Full Salary`, `A2 present 29 days → Full Salary`).
-  - **2+ Leaves Deduction Rule:** When a worker takes 2 days leave, 1 day salary is reduced (`Deductions = Leaves - 1`).
-  - **Formula:** $\text{Daily Rate} = \frac{\text{Monthly Salary}}{\text{Days in Month}}$.
-  - $\text{Salary Deducted} = \max(0, \text{Leaves} - 1) \times \text{Daily Rate}$.
-  - $\text{Net Salary} = \max(0, \text{Monthly Salary} - \text{Deductions} - \text{Advances})$.
+  - **26 Working Days (Sundays Holiday):** Salary is calculated on a 26-day monthly basis (`Daily Rate = Monthly Salary ÷ 26`).
+  - **1 Paid Leave Allowed Per Month:** Every worker receives 1 day paid leave per month without salary deduction (`26 present, 0 leave → Full Salary`, `25 present, 1 leave → Full Salary`).
+  - **2+ Leaves Deduction Rule:** When a worker takes 2 days leave, 1 day salary is reduced (`Deduction Days = Leaves - 1`).
+  - **Everyday Payable Basis:**
+    - `Payable Days = min(26, Present Days + Paid Leave Used)`
+    - `Earned Salary = Monthly Salary × (Payable Days ÷ 26)`
+    - `Net Salary = max(0, Earned Salary - Advances)`
 - **Month-End Payroll & Statements:**
   - Month & Year selector with summary KPI cards (Active Workers, Gross Payroll, Leave Deductions, Net Payout).
   - Export full monthly payroll register to CSV.

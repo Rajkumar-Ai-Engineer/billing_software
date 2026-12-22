@@ -81,8 +81,9 @@ To make sure your invoices and stock records are always safe:
 
 ## 📞 Support & Shop Metadata
 
-- **Shop:** SRI DHANAM MOTORS
+- **Trade Name:** SRI DHANAM MOTORS EV
+- **Legal Name:** SUDHAKAR MUTHUKUMARAN (Proprietorship)
 - **Tagline:** ⚡ SALES, SERVICES & SPARES (Authorized JHEV Motors Dealer)
-- **Address:** Near RTO Office Mobirippatti, Harur (Tk), Dharmapuri (Dt) - 636903
+- **Address:** 66/1, Mobirippatti, Near RTO Office, Harur, Dharmapuri, Tamil Nadu - 636903
 - **Phones:** +91 9344885449, +91 8428544972
-- **GSTIN:** Applied (A/F)
+- **GSTIN:** 33HCBPM3547L1ZD (Regular, effective 22/12/2026)

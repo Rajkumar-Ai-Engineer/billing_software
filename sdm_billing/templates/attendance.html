@@ -22,12 +22,12 @@
             <h4 style="margin: 0 0 4px 0; color: #1A365D;">Shop Attendance & Salary Calculation Policy</h4>
             <div class="policy-rules-grid">
                 <div class="policy-rule-item">
-                    <span class="rule-badge rule-green">✓ 1 Paid Leave Allowed</span>
-                    <span>Every worker gets <strong>1 paid leave per month</strong>. If a worker is present 30 days (0 leave) or 29 days (1 leave), the <strong>salary remains full (same)</strong>.</span>
+                    <span class="rule-badge rule-green">✓ 26 Working Days &amp; 1 Paid Leave</span>
+                    <span><strong>26 working days/month</strong> (Sundays holiday) with <strong>1 paid leave allowed</strong>. Present 26 days (0 leave) or 25 days (1 leave) = <strong>full salary</strong>.</span>
                 </div>
                 <div class="policy-rule-item">
-                    <span class="rule-badge rule-amber">⚠ 2+ Leaves Deductions</span>
-                    <span>When worker takes <strong>2 days leave</strong>, it reduces <strong>1 day salary</strong>. (Formula: <code>Deduction Days = Total Leaves - 1</code>).</span>
+                    <span class="rule-badge rule-amber">⚠ Daily Payable Basis</span>
+                    <span>Payable = <code>(Present + Paid Leave) × (Base ÷ 26)</code>. With <strong>2+ leaves</strong>, <code>Deduction Days = Total Leaves - 1</code>.</span>
                 </div>
             </div>
         </div>
@@ -135,9 +135,7 @@
                         <option value="{{ yr }}" {% if yr == calc_year %}selected{% endif %}>{{ yr }}</option>
                         {% endfor %}
                     </select>
-                    <label class="checkbox-inline" style="display: flex; align-items: center; gap: 6px; font-size: 13px; margin-left: 12px;">
-                        <input type="checkbox" id="calc-std-30" onchange="loadSalaryData()"> Standard 30-Day Divisor
-                    </label>
+                    <span class="badge-paid-leave" style="margin-left: 12px; font-size: 12px;">Working Days: 26 (Sundays Holiday)</span>
                 </div>
                 <div>
                     <button class="btn btn-sm btn-outline-primary" onclick="exportSalaryCSV()">📥 Export Payroll (CSV)</button>
@@ -179,7 +177,7 @@
             <div class="card-header flex-between">
                 <div>
                     <h3 style="font-size: 16px; color: #1A365D; margin: 0;">Month-End Salary Sheet &nbsp;|&nbsp; <span id="salary-sheet-month-label">{{ calc_month_name }} {{ calc_year }}</span></h3>
-                    <small style="color: #64748b;">Days in Month: <strong id="sheet-days-in-month">{{ payroll_summary.days_in_month }}</strong> | 1 Paid Leave Allowed Per Worker</small>
+                    <small style="color: #64748b;">Working Days: <strong id="sheet-days-in-month">{{ payroll_summary.divisor_days }}</strong> (Sundays Holiday) | 1 Paid Leave Allowed Per Worker | Daily Payable Basis</small>
                 </div>
             </div>
 
@@ -194,6 +192,7 @@
                             <th style="text-align: center;">Leaves (A)</th>
                             <th style="text-align: center;">Paid Leave</th>
                             <th style="text-align: center;">Deductible</th>
+                            <th style="text-align: center;">Payable</th>
                             <th style="text-align: right;">Daily Rate</th>
                             <th style="text-align: right;">Deduction</th>
                             <th style="text-align: right;">Advance</th>
@@ -220,6 +219,7 @@
                                 <span class="badge-zero">0 Days</span>
                                 {% endif %}
                             </td>
+                            <td style="text-align: center;"><strong>{{ row.payable_days }} / {{ row.divisor_days }}</strong></td>
                             <td style="text-align: right;">₹{{ "%.2f"|format(row.daily_wage) }}</td>
                             <td style="text-align: right; color: #e53e3e; font-weight: 600;">
                                 {% if row.deduction_amount > 0 %}
@@ -241,7 +241,7 @@
                             <td style="text-align: center;">
                                 <div class="action-btn-group" style="justify-content: center;">
                                     <button class="btn btn-xs btn-outline-primary" title="Print Salary Voucher / Pay Slip" onclick="openPaySlip({{ row.worker_id }})">📄 Pay Slip</button>
-                                    <button class="btn btn-xs btn-outline-success" title="Send Pay Slip on WhatsApp" onclick="shareSalaryWhatsApp({{ row.worker_id }}, '{{ row.worker_name }}', '{{ row.phone }}', {{ row.monthly_salary }}, {{ row.present_days }}, {{ row.absent_days }}, {{ row.deduction_amount }}, {{ row.net_payable_salary }})">💬 WA</button>
+                                    <button class="btn btn-xs btn-outline-success" title="Send Pay Slip on WhatsApp" onclick="shareSalaryWhatsApp({{ row.worker_id }}, '{{ row.worker_name }}', '{{ row.phone }}', {{ row.monthly_salary }}, {{ row.present_days }}, {{ row.absent_days }}, {{ row.paid_leaves_used }}, {{ row.payable_days }}, {{ row.divisor_days }}, {{ row.daily_wage }}, {{ row.deduction_amount }}, {{ row.net_payable_salary }})">💬 WA</button>
                                 </div>
                             </td>
                         </tr>
@@ -699,9 +699,8 @@ function saveCurrentAttendance() {
 function loadSalaryData() {
     const month = document.getElementById('salary-month-select').value;
     const year = document.getElementById('salary-year-select').value;
-    const std30 = document.getElementById('calc-std-30').checked;
     
-    fetch(`/api/attendance/payroll?year=${year}&month=${month}&standard_30=${std30}`)
+    fetch(`/api/attendance/payroll?year=${year}&month=${month}`)
         .then(res => res.json())
         .then(data => {
             renderPayroll(data);
@@ -720,12 +719,12 @@ function renderPayroll(payroll) {
     document.getElementById('kpi-net-payroll').textContent = `₹${payroll.total_net_payroll.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
     
     document.getElementById('salary-sheet-month-label').textContent = `${payroll.month_name} ${payroll.year}`;
-    document.getElementById('sheet-days-in-month').textContent = payroll.days_in_month;
+    document.getElementById('sheet-days-in-month').textContent = payroll.divisor_days || 26;
     
     // Update CSV export link
     const exportBtn = document.getElementById('btn-export-csv');
     if (exportBtn) {
-        exportBtn.href = `/api/attendance/export?year=${payroll.year}&month=${payroll.month}&standard_30=${document.getElementById('calc-std-30').checked}`;
+        exportBtn.href = `/api/attendance/export?year=${payroll.year}&month=${payroll.month}`;
     }
 
     const tbody = document.getElementById('salary-tbody');
@@ -748,6 +747,7 @@ function renderPayroll(payroll) {
                     ? `<span class="badge-deduct">${row.deductible_leave_days} Days</span>` 
                     : `<span class="badge-zero">0 Days</span>`}
             </td>
+            <td style="text-align: center;"><strong>${row.payable_days} / ${row.divisor_days}</strong></td>
             <td style="text-align: right;">₹${row.daily_wage.toFixed(2)}</td>
             <td style="text-align: right; color: #e53e3e; font-weight: 600;">
                 ${row.deduction_amount > 0 ? `-₹${row.deduction_amount.toLocaleString('en-IN', {minimumFractionDigits: 2})}` : '₹0.00'}
@@ -761,7 +761,7 @@ function renderPayroll(payroll) {
             <td style="text-align: center;">
                 <div class="action-btn-group" style="justify-content: center;">
                     <button class="btn btn-xs btn-outline-primary" title="Print Salary Slip" onclick="openPaySlip(${row.worker_id})">📄 Pay Slip</button>
-                    <button class="btn btn-xs btn-outline-success" title="WhatsApp Pay Slip" onclick="shareSalaryWhatsApp(${row.worker_id}, '${row.worker_name.replace(/'/g, "\\'")}', '${row.phone}', ${row.monthly_salary}, ${row.present_days}, ${row.absent_days}, ${row.deduction_amount}, ${row.net_payable_salary})">💬 WA</button>
+                    <button class="btn btn-xs btn-outline-success" title="WhatsApp Pay Slip" onclick="shareSalaryWhatsApp(${row.worker_id}, '${row.worker_name.replace(/'/g, "\\'")}', '${row.phone}', ${row.monthly_salary}, ${row.present_days}, ${row.absent_days}, ${row.paid_leaves_used}, ${row.payable_days}, ${row.divisor_days}, ${row.daily_wage}, ${row.deduction_amount}, ${row.net_payable_salary})">💬 WA</button>
                 </div>
             </td>
         `;
@@ -772,8 +772,7 @@ function renderPayroll(payroll) {
 function exportSalaryCSV() {
     const month = document.getElementById('salary-month-select').value;
     const year = document.getElementById('salary-year-select').value;
-    const std30 = document.getElementById('calc-std-30').checked;
-    window.location.href = `/api/attendance/export?year=${year}&month=${month}&standard_30=${std30}`;
+    window.location.href = `/api/attendance/export?year=${year}&month=${month}`;
 }
 
 // Open Printable Pay Slip
@@ -784,26 +783,28 @@ function openPaySlip(workerId) {
 }
 
 // WhatsApp Pay Slip Share
-function shareSalaryWhatsApp(workerId, name, phone, baseSalary, present, absent, deduction, netSalary) {
+function shareSalaryWhatsApp(workerId, name, phone, baseSalary, present, absent, paidLeave, payableDays, workingDays, dailyWage, deduction, netSalary) {
     const month = document.getElementById('salary-month-select') ? document.getElementById('salary-month-select').options[document.getElementById('salary-month-select').selectedIndex].text : '{{ calc_month_name }}';
     const year = document.getElementById('salary-year-select') ? document.getElementById('salary-year-select').value : '{{ calc_year }}';
 
     let cleanPhone = (phone || '').replace(/\D/g, '');
     if (cleanPhone.length === 10) cleanPhone = '91' + cleanPhone;
 
-    const message = `*SRI DHANAM MOTORS - SALARY SLIP*\n` +
+    const message = `*{{ shop_name }} - SALARY SLIP*\n` +
         `------------------------------------\n` +
         `👤 Worker: ${name}\n` +
         `📅 Month: ${month} ${year}\n` +
-        `💼 Base Salary: ₹${baseSalary.toLocaleString('en-IN')}\n` +
+        `📆 Working Days: ${workingDays} Days (Sundays Holiday)\n` +
+        `💼 Base Salary: ₹${baseSalary.toLocaleString('en-IN')} (₹${dailyWage.toFixed(2)}/day)\n` +
         `🟢 Present Days: ${present}\n` +
         `🔴 Leave Days: ${absent}\n` +
-        `✨ Paid Leave Applied: 1 Day\n` +
-        `📉 Leave Deductions: ₹${deduction.toLocaleString('en-IN')}\n` +
+        `✨ Paid Leave Applied: ${paidLeave} Day\n` +
+        `✅ Payable Days: ${payableDays} / ${workingDays}\n` +
+        `📉 Unpaid Leave Value: ₹${deduction.toLocaleString('en-IN')}\n` +
         `------------------------------------\n` +
         `💰 *NET PAYABLE SALARY: ₹${netSalary.toLocaleString('en-IN')}*\n` +
         `------------------------------------\n` +
-        `Thank you for your dedicated service at Sri Dhanam Motors!`;
+        `Thank you for your dedicated service at {{ shop_name }}!`;
 
     const encoded = encodeURIComponent(message);
     const url = cleanPhone ? `https://wa.me/${cleanPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;

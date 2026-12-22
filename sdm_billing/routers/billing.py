@@ -400,9 +400,15 @@ def print_invoice_view(request: Request, invoice_no: str = "", no: Optional[str]
             "barcode_b64": bc_b64,
             "qr_b64": "",
             "shop_name": config.SHOP_NAME,
+            "shop_legal_name": config.SHOP_LEGAL_NAME,
+            "shop_constitution": config.SHOP_CONSTITUTION,
             "shop_address": config.SHOP_ADDRESS,
+            "shop_state": config.SHOP_STATE,
+            "shop_state_code": config.SHOP_STATE_CODE,
             "shop_phones": config.SHOP_PHONES,
             "shop_gstin": config.SHOP_GSTIN,
+            "shop_gst_type": config.SHOP_GST_TYPE,
+            "shop_gst_effective_date": config.SHOP_GST_EFFECTIVE_DATE,
             "format_inr": format_inr,
             "is_estimate": False
         }
@@ -478,9 +484,15 @@ def print_estimate_view(request: Request, payload: dict = Body(...)):
             "barcode_b64": bc_b64,
             "qr_b64": "",
             "shop_name": config.SHOP_NAME,
+            "shop_legal_name": config.SHOP_LEGAL_NAME,
+            "shop_constitution": config.SHOP_CONSTITUTION,
             "shop_address": config.SHOP_ADDRESS,
+            "shop_state": config.SHOP_STATE,
+            "shop_state_code": config.SHOP_STATE_CODE,
             "shop_phones": config.SHOP_PHONES,
             "shop_gstin": config.SHOP_GSTIN,
+            "shop_gst_type": config.SHOP_GST_TYPE,
+            "shop_gst_effective_date": config.SHOP_GST_EFFECTIVE_DATE,
             "format_inr": format_inr,
             "is_estimate": True
         }
