@@ -164,13 +164,37 @@ def init_db():
             try:
                 with engine.connect() as conn:
                     conn.execute(text("SELECT 1"))
-                print("[Database] Verified Supabase PostgreSQL connectivity; runtime DDL skipped.")
+                    existing_cols = {
+                        r[0]
+                        for r in conn.execute(
+                            text(
+                                "SELECT column_name FROM information_schema.columns "
+                                "WHERE table_schema = 'public' AND table_name = 'invoices'"
+                            )
+                        ).fetchall()
+                    }
+                    if "labour_charge" not in existing_cols:
+                        conn.execute(text("ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS labour_charge NUMERIC(12, 2) NOT NULL DEFAULT 0.00;"))
+                    if "labour_description" not in existing_cols:
+                        conn.execute(text("ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS labour_description TEXT NOT NULL DEFAULT '';"))
+                    conn.commit()
+                print("[Database] Verified Supabase PostgreSQL connectivity and invoice columns.")
             except Exception as e:
                 print(f"[Database] PostgreSQL connectivity warning on Vercel: {e}")
             return
-        # SQLite fallback mode on Vercel: ensure tables exist in /tmp
+        # SQLite fallback mode on Vercel: ensure tables and columns exist in /tmp
         try:
             Base.metadata.create_all(bind=engine)
+            with engine.connect() as conn:
+                for alter_sql in (
+                    "ALTER TABLE invoices ADD COLUMN labour_charge REAL NOT NULL DEFAULT 0.0;",
+                    "ALTER TABLE invoices ADD COLUMN labour_description TEXT NOT NULL DEFAULT '';",
+                ):
+                    try:
+                        conn.execute(text(alter_sql))
+                        conn.commit()
+                    except Exception:
+                        pass
             print("[Database] Initialized SQLite fallback schema on Vercel.")
         except Exception as e:
             print(f"[Database] SQLite schema initialization warning on Vercel: {e}")
