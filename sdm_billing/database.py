@@ -192,6 +192,8 @@ def init_db():
                 if dialect_name == "postgresql":
                     for tbl in tables_to_ensure:
                         conn.execute(text(f"ALTER TABLE public.{tbl} ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();"))
+                    conn.execute(text("ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS labour_charge NUMERIC(12, 2) NOT NULL DEFAULT 0.00;"))
+                    conn.execute(text("ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS labour_description TEXT NOT NULL DEFAULT '';"))
                     conn.execute(text("""
                         CREATE OR REPLACE FUNCTION update_updated_at_column()
                         RETURNS TRIGGER AS $$
@@ -210,6 +212,15 @@ def init_db():
                     for tbl in tables_to_ensure:
                         try:
                             conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN updated_at DATETIME;"))
+                            conn.commit()
+                        except Exception:
+                            pass
+                    for alter_sql in (
+                        "ALTER TABLE invoices ADD COLUMN labour_charge REAL NOT NULL DEFAULT 0.0;",
+                        "ALTER TABLE invoices ADD COLUMN labour_description TEXT NOT NULL DEFAULT '';",
+                    ):
+                        try:
+                            conn.execute(text(alter_sql))
                             conn.commit()
                         except Exception:
                             pass

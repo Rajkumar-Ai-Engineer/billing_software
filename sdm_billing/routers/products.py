@@ -380,6 +380,8 @@ def export_invoices_api(
             "Mobile": inv.mobile,
             "Address": inv.address,
             "GSTIN": inv.gstin or "",
+            "Labour Charge": float(inv.labour_charge or 0.0),
+            "Labour Description": inv.labour_description or "",
             "Base Total": inv.base_total,
             "GST Amount": inv.gst_amount,
             "Grand Total": inv.grand_total,

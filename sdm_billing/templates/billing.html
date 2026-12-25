@@ -209,6 +209,36 @@
             </table>
         </div>
 
+        {% if category == 'Service' %}
+        <!-- Labour Charge Section (Service Bill Only) -->
+        <div class="labour-charge-section" id="labour-charge-section">
+            <div class="labour-section-header">
+                <div>
+                    <h4>🔧 Labour Charge</h4>
+                    <p class="bill-subtitle" id="labour-gst-hint">Optional manual labour/service fee — GST @ {{ labour_gst_percent | default(18) | int }}% applies in With GST mode</p>
+                </div>
+            </div>
+            <div class="labour-charge-grid">
+                <div class="form-group">
+                    <label for="labour-charge">Labour Charge (₹)</label>
+                    <input type="number" id="labour-charge" name="labour_charge" class="input-ctrl" value="0.00" min="0" step="0.01" inputmode="decimal" placeholder="0.00" oninput="onLabourChargeInput(this)" onblur="onLabourChargeBlur(this)">
+                </div>
+                <div class="form-group labour-desc-group">
+                    <label for="labour-description">Description (Optional)</label>
+                    <input type="text" id="labour-description" name="labour_description" class="input-ctrl" maxlength="200" placeholder="e.g. General Service, Motor Repair, Wiring Work, Controller Repair" list="labour-desc-suggestions">
+                    <datalist id="labour-desc-suggestions">
+                        <option value="General Service"></option>
+                        <option value="Motor Repair"></option>
+                        <option value="Wiring Work"></option>
+                        <option value="Controller Repair"></option>
+                        <option value="Battery Checkup"></option>
+                        <option value="Brake &amp; Tyre Service"></option>
+                    </datalist>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
         <!-- Totals & Actions Footer -->
         <div class="cart-footer-grid">
             <div class="action-buttons-group">
@@ -218,8 +248,18 @@
                 <button type="button" class="btn btn-whatsapp" onclick="saveAndShareWhatsApp()">💬 Save & Share WhatsApp</button>
             </div>
             <div class="totals-summary-box">
+                {% if category == 'Service' %}
+                <div class="summary-line" id="summary-items-row" style="display: none;">
+                    <span>Spare Parts Total:</span>
+                    <strong id="tot-items-subtotal">₹ 0.00</strong>
+                </div>
+                <div class="summary-line" id="summary-labour-row" style="display: none;">
+                    <span>Labour Charge:</span>
+                    <strong id="tot-labour">₹ 0.00</strong>
+                </div>
+                {% endif %}
                 <div class="summary-line">
-                    <span>Subtotal:</span>
+                    <span id="tot-subtotal-label">Subtotal:</span>
                     <strong id="tot-subtotal">₹ 0.00</strong>
                 </div>
                 <div class="summary-line">
@@ -239,6 +279,9 @@
 {% block scripts %}
 <script>
     window.BILL_CATEGORY = "{{ category }}";
+    {% if category == 'Service' %}
+    window.LABOUR_GST_PERCENT = {{ labour_gst_percent | default(18) }};
+    {% endif %}
 </script>
-<script src="/static/js/billing.js?v=2"></script>
+<script src="/static/js/billing.js?v=3"></script>
 {% endblock %}

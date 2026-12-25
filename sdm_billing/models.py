@@ -48,6 +48,8 @@ class Invoice(Base):
     mobile = Column(String(20), default="", nullable=False)
     address = Column(Text, default="", nullable=False)
     gstin = Column(String(50), nullable=True)
+    labour_charge = Column(Float, default=0.0, nullable=False)
+    labour_description = Column(Text, default="", nullable=True)
     base_total = Column(Float, default=0.0, nullable=False)
     gst_amount = Column(Float, default=0.0, nullable=False)
     grand_total = Column(Float, default=0.0, nullable=False)
@@ -69,6 +71,8 @@ class Invoice(Base):
             "mobile": self.mobile,
             "address": self.address,
             "gstin": self.gstin or "",
+            "labour_charge": float(self.labour_charge or 0.0),
+            "labour_description": self.labour_description or "",
             "base_total": float(self.base_total),
             "gst_amount": float(self.gst_amount),
             "grand_total": float(self.grand_total),

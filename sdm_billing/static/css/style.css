@@ -1120,5 +1120,51 @@ input:user-valid {
     color: var(--brand-green);
 }
 
+/* Service Bill Labour Charge Section */
+.labour-charge-section {
+    margin-top: 16px;
+    padding: 14px 16px;
+    background: #f8fafc;
+    border: 1px solid var(--border-color);
+    border-left: 4px solid var(--brand-blue);
+    border-radius: var(--radius);
+}
+
+.labour-section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+}
+
+.labour-section-header h4 {
+    margin: 0;
+    font-size: 14px;
+    color: var(--brand-navy);
+}
+
+.labour-section-header .bill-subtitle {
+    margin: 2px 0 0 0;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.labour-charge-grid {
+    display: grid;
+    grid-template-columns: minmax(180px, 240px) 1fr;
+    gap: 14px;
+    align-items: end;
+}
+
+.labour-charge-grid input[type="number"] {
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 768px) {
+    .labour-charge-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
 
 

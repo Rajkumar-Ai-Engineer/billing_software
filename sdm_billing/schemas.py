@@ -58,7 +58,24 @@ class InvoiceCreate(BaseModel):
     mobile: str = Field(..., min_length=10, max_length=15)
     address: Optional[str] = ""
     gstin: Optional[str] = ""
-    items: List[InvoiceItemIn] = Field(..., min_length=1)
+    labour_charge: float = Field(0.0, ge=0.0)
+    labour_description: Optional[str] = ""
+    items: List[InvoiceItemIn] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_items_and_labour(self):
+        self.labour_description = (self.labour_description or "").strip()
+        if self.category != "Service":
+            if self.labour_charge and self.labour_charge > 0:
+                raise ValueError("Labour charge is only supported on Service Bills.")
+            self.labour_charge = 0.0
+            self.labour_description = ""
+            if len(self.items) == 0:
+                raise ValueError("Cannot save invoice with empty cart.")
+        else:
+            if len(self.items) == 0 and (not self.labour_charge or self.labour_charge <= 0):
+                raise ValueError("Please add at least one product or enter a labour charge greater than 0.")
+        return self
 
     @field_validator("mobile")
     @classmethod

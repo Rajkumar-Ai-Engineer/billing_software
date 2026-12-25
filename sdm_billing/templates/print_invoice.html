@@ -241,7 +241,9 @@
             </tr>
         </thead>
         <tbody>
-            {% for item in (items if items is defined and items is not none else invoice.items) %}
+            {% set rendered_items = (items if items is defined and items is not none else invoice.items) %}
+            {% set has_labour = (labour_info is defined and labour_info and labour_info.labour_charge > 0) %}
+            {% for item in rendered_items %}
             <tr>
                 <td class="text-center">{{ loop.index }}</td>
                 <td class="text-center">{{ item.part_no }}</td>
@@ -254,10 +256,25 @@
                 <td class="text-right"><strong>{{ format_inr(item.total) }}</strong></td>
             </tr>
             {% else %}
+            {% if not has_labour %}
             <tr>
                 <td colspan="9" class="text-center">No line items stored (Legacy Invoice Record).</td>
             </tr>
+            {% endif %}
             {% endfor %}
+            {% if has_labour %}
+            <tr>
+                <td class="text-center">{{ rendered_items|length + 1 }}</td>
+                <td class="text-center">LABOUR</td>
+                <td>Labour Charge{% if labour_description %} — {{ labour_description }}{% endif %}</td>
+                <td class="text-right">{{ format_inr(labour_info.labour_charge) }}</td>
+                <td class="text-center">1</td>
+                <td class="text-right">{{ format_inr(labour_info.labour_charge) }}</td>
+                <td class="text-center">{{ labour_info.labour_gst_percent }}%</td>
+                <td class="text-right">{{ format_inr(labour_info.labour_gst_amount) }}</td>
+                <td class="text-right"><strong>{{ format_inr(labour_info.labour_total) }}</strong></td>
+            </tr>
+            {% endif %}
         </tbody>
     </table>
 
@@ -267,10 +284,27 @@
             Signature
         </div>
         <div class="totals-box">
+            {% if has_labour %}
+            {% if items_base_total is defined and items_base_total > 0 %}
+            <div class="totals-row">
+                <span>Spare Parts Total:</span>
+                <span>{{ format_inr(items_base_total) }}</span>
+            </div>
+            {% endif %}
+            <div class="totals-row">
+                <span>Labour Charge:</span>
+                <span>{{ format_inr(labour_info.labour_charge) }}</span>
+            </div>
+            <div class="totals-row">
+                <span>{% if is_gst_bill is defined and is_gst_bill %}Taxable Value:{% else %}Subtotal:{% endif %}</span>
+                <span>{{ format_inr(invoice.base_total) }}</span>
+            </div>
+            {% else %}
             <div class="totals-row">
                 <span>Base Amount:</span>
                 <span>{{ format_inr(invoice.base_total) }}</span>
             </div>
+            {% endif %}
             <div class="totals-row">
                 <span>GST Amount:</span>
                 <span>{{ format_inr(invoice.gst_amount) }}</span>

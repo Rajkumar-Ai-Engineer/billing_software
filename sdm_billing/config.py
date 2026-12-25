@@ -76,6 +76,9 @@ COLOR_BLUE = "#2B6CB0"
 MARGIN_CUSTOMER = 0.80  # 80%
 MARGIN_DEALER = 0.40    # 40%
 
+# Default GST rate for manual Service Bill Labour Charges (SAC 9987)
+LABOUR_GST_PERCENT = 18.0
+
 # Invoice Prefixes
 PREFIX_INVOICE = "SDM"
 PREFIX_SPARE = "SDM"

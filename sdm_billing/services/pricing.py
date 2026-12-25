@@ -84,25 +84,82 @@ def calculate_line_item(
     }
 
 
-def calculate_totals(items: List[Dict[str, Any]]) -> Dict[str, float]:
+def calculate_labour_charge(
+    labour_charge: float,
+    is_gst_bill: bool = True,
+    gst_percent: float = None,
+) -> Dict[str, float]:
     """
-    Summarizes base total, total GST amount, and grand total from line items.
+    Calculates GST and total for a manual Service Bill labour/service charge.
+    Uses config.LABOUR_GST_PERCENT (18%) when GST mode is enabled.
     """
-    base_total = Decimal("0.00")
-    gst_amount = Decimal("0.00")
+    amount = round_cur(to_decimal(labour_charge))
+    if amount <= Decimal("0.00"):
+        return {
+            "labour_charge": 0.0,
+            "labour_gst_percent": 0.0,
+            "labour_gst_amount": 0.0,
+            "labour_total": 0.0,
+        }
+
+    if is_gst_bill:
+        rate = to_decimal(config.LABOUR_GST_PERCENT if gst_percent is None else gst_percent)
+        gst_amount = round_cur(amount * (rate / Decimal("100")))
+    else:
+        rate = Decimal("0.00")
+        gst_amount = Decimal("0.00")
+
+    total = round_cur(amount + gst_amount)
+    return {
+        "labour_charge": float(amount),
+        "labour_gst_percent": float(rate),
+        "labour_gst_amount": float(gst_amount),
+        "labour_total": float(total),
+    }
+
+
+def calculate_totals(
+    items: List[Dict[str, Any]],
+    labour_charge: float = 0.0,
+    is_gst_bill: bool = True,
+    labour_gst_percent: float = None,
+) -> Dict[str, float]:
+    """
+    Summarizes base total, total GST amount, and grand total from line items
+    and an optional Service Bill labour charge (never double-counted).
+    """
+    items_base_total = Decimal("0.00")
+    items_gst_amount = Decimal("0.00")
 
     for item in items:
-        base_total += to_decimal(item.get("subtotal", 0.0))
-        gst_amount += to_decimal(item.get("gst_amount", 0.0))
+        items_base_total += to_decimal(item.get("subtotal", 0.0))
+        items_gst_amount += to_decimal(item.get("gst_amount", 0.0))
 
-    base_total = round_cur(base_total)
-    gst_amount = round_cur(gst_amount)
+    items_base_total = round_cur(items_base_total)
+    items_gst_amount = round_cur(items_gst_amount)
+
+    labour = calculate_labour_charge(
+        labour_charge,
+        is_gst_bill=is_gst_bill,
+        gst_percent=labour_gst_percent,
+    )
+    labour_amt = to_decimal(labour["labour_charge"])
+    labour_gst = to_decimal(labour["labour_gst_amount"])
+
+    base_total = round_cur(items_base_total + labour_amt)
+    gst_amount = round_cur(items_gst_amount + labour_gst)
     grand_total = round_cur(base_total + gst_amount)
 
     return {
+        "items_base_total": float(items_base_total),
+        "items_gst_amount": float(items_gst_amount),
+        "labour_charge": labour["labour_charge"],
+        "labour_gst_percent": labour["labour_gst_percent"],
+        "labour_gst_amount": labour["labour_gst_amount"],
+        "labour_total": labour["labour_total"],
         "base_total": float(base_total),
         "gst_amount": float(gst_amount),
-        "grand_total": float(grand_total)
+        "grand_total": float(grand_total),
     }
 
 

@@ -138,7 +138,7 @@ def test_products_page_and_spare_bill_customer_defaults(client):
     r_spare = client.get("/spare-bill")
     assert r_spare.status_code == 200
     assert 'value="Customer" checked autocomplete="off"' in r_spare.text
-    assert "/static/js/billing.js?v=2" in r_spare.text
+    assert "/static/js/billing.js?v=3" in r_spare.text
 
 
 def test_spare_bill_dealer_calculate_save_and_print(client):

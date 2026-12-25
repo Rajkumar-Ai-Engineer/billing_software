@@ -496,6 +496,83 @@ function clearCart() {
 
 let pendingCalcPromise = null;
 let latestCalcRequestId = 0;
+let labourDebounceTimer = null;
+
+function isServiceBill() {
+    return (window.BILL_CATEGORY || "") === "Service";
+}
+
+function getLabourCharge() {
+    if (!isServiceBill()) return 0;
+    const input = document.getElementById("labour-charge");
+    if (!input) return 0;
+    const raw = String(input.value || "").trim();
+    if (raw === "") return 0;
+    const val = parseFloat(raw);
+    if (isNaN(val) || val < 0) return 0;
+    return Math.round(val * 100) / 100;
+}
+
+function getLabourDescription() {
+    if (!isServiceBill()) return "";
+    const input = document.getElementById("labour-description");
+    return input ? input.value.trim() : "";
+}
+
+function updateLabourGstHint(gstMode) {
+    if (!isServiceBill()) return;
+    const hint = document.getElementById("labour-gst-hint");
+    if (!hint) return;
+    const isGst = String(gstMode || "").toLowerCase().includes("with gst");
+    const rate = typeof window.LABOUR_GST_PERCENT === "number" ? window.LABOUR_GST_PERCENT : 18;
+    hint.textContent = isGst
+        ? `Optional manual labour/service fee — GST @ ${rate}% applies in With GST mode`
+        : "Optional manual labour/service fee — No GST applied in Without GST mode";
+}
+
+function onLabourChargeInput(input) {
+    if (!input) return;
+    if (input.value !== "" && parseFloat(input.value) < 0) {
+        input.value = "0";
+        showToast("Labour charge cannot be negative", "warning");
+    }
+    clearTimeout(labourDebounceTimer);
+    labourDebounceTimer = setTimeout(() => recalculateCart(), 120);
+}
+
+function onLabourChargeBlur(input) {
+    if (!input) return;
+    const val = getLabourCharge();
+    input.value = val.toFixed(2);
+    recalculateCart();
+}
+
+function updateServiceSummaryRows(totals, gstMode) {
+    if (!isServiceBill()) return;
+    const itemsRow = document.getElementById("summary-items-row");
+    const labourRow = document.getElementById("summary-labour-row");
+    const itemsVal = document.getElementById("tot-items-subtotal");
+    const labourVal = document.getElementById("tot-labour");
+    const subtotalLabel = document.getElementById("tot-subtotal-label");
+
+    const labourAmt = totals ? Number(totals.labour_charge || 0) : 0;
+    const itemsAmt = totals ? Number(totals.items_base_total || 0) : 0;
+    const isGst = String(gstMode || "").toLowerCase().includes("with gst");
+
+    if (labourAmt > 0) {
+        if (itemsRow) itemsRow.style.display = itemsAmt > 0 ? "flex" : "none";
+        if (labourRow) labourRow.style.display = "flex";
+        if (itemsVal) itemsVal.textContent = formatINR(itemsAmt);
+        if (labourVal) labourVal.textContent = formatINR(labourAmt);
+        if (subtotalLabel) subtotalLabel.textContent = isGst ? "Taxable Value:" : "Subtotal:";
+    } else {
+        if (itemsRow) itemsRow.style.display = "none";
+        if (labourRow) labourRow.style.display = "none";
+        if (itemsVal) itemsVal.textContent = "₹ 0.00";
+        if (labourVal) labourVal.textContent = "₹ 0.00";
+        if (subtotalLabel) subtotalLabel.textContent = "Subtotal:";
+    }
+}
 
 async function recalculateCart() {
     const requestId = ++latestCalcRequestId;
@@ -503,18 +580,24 @@ async function recalculateCart() {
     const countBadge = document.getElementById("cart-item-count");
     countBadge.textContent = cartItems.length;
 
-    if (cartItems.length === 0) {
+    const gstModeElem = document.getElementById("gst-mode");
+    const gstMode = gstModeElem ? gstModeElem.value : "With GST (Tax Invoice)";
+    const labourCharge = getLabourCharge();
+    const labourDescription = getLabourDescription();
+    updateLabourGstHint(gstMode);
+
+    const hasLabourOnly = isServiceBill() && labourCharge > 0;
+    if (cartItems.length === 0 && !hasLabourOnly) {
         tbody.innerHTML = `<tr class="empty-row"><td colspan="${window.IS_VEHICLE_PAGE ? 9 : 10}" class="text-center text-muted">No items ticked yet. Tick products above to add to bill.</td></tr>`;
         document.getElementById("tot-subtotal").textContent = "₹ 0.00";
         document.getElementById("tot-gst").textContent = "₹ 0.00";
         document.getElementById("tot-grand").textContent = "₹ 0.00";
+        updateServiceSummaryRows(null, gstMode);
         window.currentCartCalculated = null;
         pendingCalcPromise = null;
         return;
     }
 
-    const gstModeElem = document.getElementById("gst-mode");
-    const gstMode = gstModeElem ? gstModeElem.value : "With GST (Tax Invoice)";
     const buyerType = getSelectedBuyerType();
     const marginPercent = getVehicleMarginPercent();
 
@@ -524,6 +607,10 @@ async function recalculateCart() {
         buyer_type: buyerType,
         gst_mode: gstMode
     };
+    if (isServiceBill()) {
+        payload.labour_charge = labourCharge;
+        payload.labour_description = labourDescription;
+    }
     if (marginPercent !== null) {
         payload.margin_percent = marginPercent;
     }
@@ -537,11 +624,20 @@ async function recalculateCart() {
             });
 
             const data = await res.json();
+            if (!res.ok) {
+                showToast(data.detail || "Error calculating totals", "error");
+                return;
+            }
             if (requestId !== latestCalcRequestId) {
                 return;
             }
-            renderCartRows(data.items);
+            if (data.items.length === 0 && hasLabourOnly) {
+                tbody.innerHTML = `<tr class="empty-row"><td colspan="10" class="text-center text-muted">Labour-only service bill (no spare parts selected).</td></tr>`;
+            } else {
+                renderCartRows(data.items);
+            }
 
+            updateServiceSummaryRows(data.totals, gstMode);
             document.getElementById("tot-subtotal").textContent = formatINR(data.totals.base_total);
             document.getElementById("tot-gst").textContent = formatINR(data.totals.gst_amount);
             document.getElementById("tot-grand").textContent = formatINR(data.totals.grand_total);
@@ -716,8 +812,24 @@ function validateCustomerInputs() {
         }
     }
 
-    if (cartItems.length === 0) {
-        showToast("Cart is empty. Please add at least one product.", "error");
+    const labourInput = document.getElementById("labour-charge");
+    if (isServiceBill() && labourInput && labourInput.value.trim() !== "") {
+        const lVal = parseFloat(labourInput.value);
+        if (isNaN(lVal) || lVal < 0) {
+            showToast("Labour charge must be 0 or greater", "error");
+            labourInput.focus();
+            return null;
+        }
+    }
+
+    const labourCharge = getLabourCharge();
+    if (cartItems.length === 0 && !(isServiceBill() && labourCharge > 0)) {
+        showToast(
+            isServiceBill()
+                ? "Please add at least one product or enter a labour charge."
+                : "Cart is empty. Please add at least one product.",
+            "error"
+        );
         return null;
     }
 
@@ -784,6 +896,10 @@ async function submitBillingInvoice(mode) {
             total: i.total
         }))
     };
+    if (isServiceBill()) {
+        payload.labour_charge = getLabourCharge();
+        payload.labour_description = getLabourDescription();
+    }
 
     showToast(
         mode === "whatsapp" ? "Saving invoice for WhatsApp..." : "Saving invoice and updating inventory...",
@@ -840,8 +956,14 @@ function saveAndShareWhatsApp() {
 }
 
 async function printEstimate() {
-    if (cartItems.length === 0) {
-        showToast("Cart is empty. Add items to print estimate.", "warning");
+    const labourCharge = getLabourCharge();
+    if (cartItems.length === 0 && !(isServiceBill() && labourCharge > 0)) {
+        showToast(
+            isServiceBill()
+                ? "Add items or enter a labour charge to print estimate."
+                : "Cart is empty. Add items to print estimate.",
+            "warning"
+        );
         return;
     }
 
@@ -857,9 +979,12 @@ async function printEstimate() {
     const mobile = /^\d{10}$/.test(rawMobile) ? formatIndianMobile(rawMobile) : rawMobile;
     const address = document.getElementById("cust-address").value.trim();
     const gstin = document.getElementById("cust-gstin").value.trim();
+    const gstModeElem = document.getElementById("gst-mode");
+    const gstMode = gstModeElem ? gstModeElem.value : "With GST (Tax Invoice)";
 
     const payload = {
         category: window.BILL_CATEGORY || "Spare Parts",
+        gst_mode: gstMode,
         customer_name: name,
         mobile: mobile,
         address: address,
@@ -868,6 +993,10 @@ async function printEstimate() {
         items: window.currentCartCalculated ? window.currentCartCalculated.items : [],
         totals: window.currentCartCalculated ? window.currentCartCalculated.totals : {}
     };
+    if (isServiceBill()) {
+        payload.labour_charge = labourCharge;
+        payload.labour_description = getLabourDescription();
+    }
 
     showToast("Opening Estimate...", "info");
 
@@ -898,6 +1027,12 @@ function resetForm(reloadCatalog = true) {
     }
     document.getElementById("cust-address").value = "";
     document.getElementById("cust-gstin").value = "";
+    if (isServiceBill()) {
+        const labourInput = document.getElementById("labour-charge");
+        if (labourInput) labourInput.value = "0.00";
+        const labourDesc = document.getElementById("labour-description");
+        if (labourDesc) labourDesc.value = "";
+    }
     if (window.IS_VEHICLE_PAGE) {
         const marginInput = document.getElementById("vehicle-profit-margin");
         if (marginInput) {

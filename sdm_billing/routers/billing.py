@@ -9,7 +9,13 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import Product, Invoice, InvoiceItem, StockMovement
 from schemas import InvoiceCreate
-from services.pricing import calculate_selling_price, calculate_line_item, calculate_totals, format_inr
+from services.pricing import (
+    calculate_selling_price,
+    calculate_line_item,
+    calculate_labour_charge,
+    calculate_totals,
+    format_inr,
+)
 from services.invoice_no import generate_invoice_no
 from services.qr import generate_barcode_base64
 import config
@@ -47,7 +53,8 @@ def get_service_bill_page(request: Request, db: Session = Depends(get_db)):
             "active_page": "service-bill",
             "default_invoice_no": next_inv,
             "today_date": date.today().strftime("%Y-%m-%d"),
-            "shop_name": config.SHOP_NAME
+            "shop_name": config.SHOP_NAME,
+            "labour_gst_percent": config.LABOUR_GST_PERCENT
         }
     )
 
@@ -171,6 +178,19 @@ def calculate_cart(payload: dict = Body(...)):
 
     is_gst_bill = "with gst" in gst_mode.lower()
 
+    labour_charge = 0.0
+    labour_description = ""
+    if bill_category == "Service":
+        raw_labour = payload.get("labour_charge", 0.0)
+        if raw_labour not in (None, ""):
+            try:
+                labour_charge = float(raw_labour)
+            except (ValueError, TypeError):
+                raise HTTPException(status_code=400, detail="Invalid labour charge value.")
+            if labour_charge < 0:
+                raise HTTPException(status_code=400, detail="Labour charge cannot be negative.")
+        labour_description = str(payload.get("labour_description") or "").strip()
+
     calculated_items = []
     for item in items:
         cost = float(item.get("cost_price", 0.0))
@@ -192,7 +212,12 @@ def calculate_cart(payload: dict = Body(...)):
         })
         calculated_items.append(calc)
 
-    totals = calculate_totals(calculated_items)
+    totals = calculate_totals(
+        calculated_items,
+        labour_charge=labour_charge,
+        is_gst_bill=is_gst_bill,
+    )
+    totals["labour_description"] = labour_description
     return {
         "items": calculated_items,
         "totals": totals
@@ -204,7 +229,11 @@ def save_invoice(invoice_data: InvoiceCreate, db: Session = Depends(get_db)):
     """
     Transactional save of invoice and stock deduction.
     """
-    if not invoice_data.items:
+    is_service_bill = invoice_data.category == "Service"
+    labour_charge = float(invoice_data.labour_charge or 0.0) if is_service_bill else 0.0
+    labour_description = (invoice_data.labour_description or "").strip() if is_service_bill else ""
+
+    if not invoice_data.items and not (is_service_bill and labour_charge > 0):
         raise HTTPException(status_code=400, detail="Cannot save invoice with empty cart.")
 
     is_gst_bill = "with gst" in invoice_data.gst_mode.lower()
@@ -223,9 +252,11 @@ def save_invoice(invoice_data: InvoiceCreate, db: Session = Depends(get_db)):
     # Begin transaction
     try:
         # 1. Batch-fetch all products in a single query and validate stock + category compatibility
-        part_nos = list({item.part_no for item in invoice_data.items})
-        products_list = db.query(Product).filter(Product.part_no.in_(part_nos)).with_for_update().all()
-        product_map = {p.part_no: p for p in products_list}
+        product_map = {}
+        if invoice_data.items:
+            part_nos = list({item.part_no for item in invoice_data.items})
+            products_list = db.query(Product).filter(Product.part_no.in_(part_nos)).with_for_update().all()
+            product_map = {p.part_no: p for p in products_list}
 
         requested_totals: dict[str, int] = {}
         for item in invoice_data.items:
@@ -267,8 +298,6 @@ def save_invoice(invoice_data: InvoiceCreate, db: Session = Depends(get_db)):
 
         # 3. Calculate server-side verified totals using already-locked product objects
         line_records = []
-        base_total = 0.0
-        gst_total = 0.0
 
         for item in invoice_data.items:
             product = product_map[item.part_no]
@@ -301,9 +330,6 @@ def save_invoice(invoice_data: InvoiceCreate, db: Session = Depends(get_db)):
             )
             db.add(movement)
 
-            base_total += calc["subtotal"]
-            gst_total += calc["gst_amount"]
-
             line_records.append({
                 "part_no": product.part_no,
                 "product_name": product.name,
@@ -315,7 +341,14 @@ def save_invoice(invoice_data: InvoiceCreate, db: Session = Depends(get_db)):
                 "total": calc["total"]
             })
 
-        grand_total = round(base_total + gst_total, 2)
+        totals = calculate_totals(
+            line_records,
+            labour_charge=labour_charge,
+            is_gst_bill=is_gst_bill,
+        )
+        base_total = totals["base_total"]
+        gst_total = totals["gst_amount"]
+        grand_total = totals["grand_total"]
 
         # 4. Create Invoice Record
         new_invoice = Invoice(
@@ -329,8 +362,10 @@ def save_invoice(invoice_data: InvoiceCreate, db: Session = Depends(get_db)):
             mobile=invoice_data.mobile.strip(),
             address=(invoice_data.address or "").strip(),
             gstin=(invoice_data.gstin or "").strip(),
-            base_total=round(base_total, 2),
-            gst_amount=round(gst_total, 2),
+            labour_charge=totals["labour_charge"],
+            labour_description=labour_description,
+            base_total=base_total,
+            gst_amount=gst_total,
             grand_total=grand_total,
             is_legacy=False
         )
@@ -358,6 +393,8 @@ def save_invoice(invoice_data: InvoiceCreate, db: Session = Depends(get_db)):
             "success": True,
             "invoice_no": inv_no,
             "grand_total": grand_total,
+            "labour_charge": new_invoice.labour_charge,
+            "labour_description": new_invoice.labour_description or "",
             "customer_name": new_invoice.customer_name,
             "mobile": new_invoice.mobile
         }
@@ -384,7 +421,13 @@ def print_invoice_view(request: Request, invoice_no: str = "", no: Optional[str]
 
     is_vehicle = invoice.category == "Vehicle Sales"
     subtitle = config.VEHICLE_SUBTITLE if is_vehicle else config.SHOP_TAGLINE
-    doc_title = "TAX INVOICE" if "with gst" in invoice.gst_mode.lower() else "ESTIMATE"
+    is_gst_bill = "with gst" in (invoice.gst_mode or "").lower()
+    doc_title = "TAX INVOICE" if is_gst_bill else "ESTIMATE"
+
+    labour_charge = float(invoice.labour_charge or 0.0)
+    labour_description = (invoice.labour_description or "").strip()
+    labour_info = calculate_labour_charge(labour_charge, is_gst_bill=is_gst_bill)
+    items_base_total = round(sum(float(it.subtotal or 0.0) for it in invoice.items), 2)
 
     # Generate Barcode carrying invoice number
     bc_b64 = generate_barcode_base64(invoice.invoice_no)
@@ -395,6 +438,10 @@ def print_invoice_view(request: Request, invoice_no: str = "", no: Optional[str]
         context={
             "invoice": invoice,
             "items": invoice.items,
+            "labour_info": labour_info,
+            "labour_description": labour_description,
+            "items_base_total": items_base_total,
+            "is_gst_bill": is_gst_bill,
             "doc_title": doc_title,
             "brand_subtitle": subtitle,
             "barcode_b64": bc_b64,
@@ -446,7 +493,39 @@ def print_estimate_view(request: Request, payload: dict = Body(...)):
             "total": tot_val
         })
 
-    totals = payload.get("totals", {})
+    totals = payload.get("totals", {}) or {}
+    if "gst_mode" in payload and payload["gst_mode"] is not None:
+        is_gst_bill = "with gst" in str(payload["gst_mode"]).lower()
+    else:
+        is_gst_bill = float(totals.get("gst_amount", 0.0) or 0.0) > 0.0
+
+    labour_charge = 0.0
+    labour_description = ""
+    if category == "Service":
+        raw_labour = payload.get("labour_charge", 0.0)
+        if raw_labour not in (None, ""):
+            try:
+                labour_charge = max(0.0, float(raw_labour))
+            except (ValueError, TypeError):
+                labour_charge = 0.0
+        labour_description = str(payload.get("labour_description") or "").strip()
+
+    labour_info = calculate_labour_charge(labour_charge, is_gst_bill=is_gst_bill)
+    items_base_total = round(sum(it["subtotal"] for it in formatted_items), 2)
+
+    if labour_info["labour_charge"] > 0:
+        recomputed = calculate_totals(
+            formatted_items,
+            labour_charge=labour_info["labour_charge"],
+            is_gst_bill=is_gst_bill,
+        )
+        est_base_total = recomputed["base_total"]
+        est_gst_amount = recomputed["gst_amount"]
+        est_grand_total = recomputed["grand_total"]
+    else:
+        est_base_total = float(totals.get("base_total", 0.0))
+        est_gst_amount = float(totals.get("gst_amount", 0.0))
+        est_grand_total = float(totals.get("grand_total", 0.0))
 
     raw_mobile = str(payload.get("mobile", "") or "").strip()
     compact_mobile = "".join(filter(str.isdigit, raw_mobile))
@@ -466,9 +545,11 @@ def print_estimate_view(request: Request, payload: dict = Body(...)):
         "mobile": formatted_mobile,
         "address": payload.get("address", ""),
         "gstin": payload.get("gstin", ""),
-        "base_total": float(totals.get("base_total", 0.0)),
-        "gst_amount": float(totals.get("gst_amount", 0.0)),
-        "grand_total": float(totals.get("grand_total", 0.0))
+        "labour_charge": labour_info["labour_charge"],
+        "labour_description": labour_description,
+        "base_total": est_base_total,
+        "gst_amount": est_gst_amount,
+        "grand_total": est_grand_total
     }
 
     bc_b64 = generate_barcode_base64(doc_no)
@@ -479,6 +560,10 @@ def print_estimate_view(request: Request, payload: dict = Body(...)):
         context={
             "invoice": dummy_invoice,
             "items": formatted_items,
+            "labour_info": labour_info,
+            "labour_description": labour_description,
+            "items_base_total": items_base_total,
+            "is_gst_bill": is_gst_bill,
             "doc_title": "ESTIMATE",
             "brand_subtitle": subtitle,
             "barcode_b64": bc_b64,
